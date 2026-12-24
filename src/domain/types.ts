@@ -1,0 +1,161 @@
+import type { Day } from './dates'
+import type { Employee, Position } from './staff'
+import type { Access } from './access'
+
+export type Unit = 'г' | 'мл' | 'ш'
+export const meals = ['Өглөө', 'Өдөр', 'Орой'] as const
+export type Meal = (typeof meals)[number]
+/** Олгох хэмийн ангилал */
+export const serveKinds = { soup: 'Шөлтэй', hot: 'Халуун', cold: 'Хүйтэн' } as const
+export type ServeKind = keyof typeof serveKinds
+
+export interface Ingredient {
+  id: string
+  name: string
+  group: string
+  unit: Unit
+  /** Цэвэр гарц: 0.8 = цэвэрлэсний дараа 80% үлдэнэ */
+  yieldRate: number
+  /** 1 кг, 1 л эсвэл 1 ширхгийн үнэ, ₮ */
+  pricePerBase: number
+  /** Доод үлдэгдэл, орцын нэгжээр */
+  minStock: number
+  allergens: string[]
+  supplierId: string | null
+  prices: { day: Day; price: number }[]
+}
+
+/** Нэг порцын цэвэр хэмжээ, орцын нэгжээр */
+export interface RecipeItem { ingredientId: string; netQty: number }
+
+export interface RecipeFields {
+  name: string
+  category: string
+  serve: ServeKind
+  items: RecipeItem[]
+  method: string
+  minutes: number | null
+  kcal: number | null
+}
+/** Нэг картын нэг хувилбар. Батлагдсаныг засахгүй. */
+export interface Recipe extends RecipeFields {
+  id: string
+  version: number
+  status: 'draft' | 'approved' | 'archived'
+  approvedBy: string | null
+  approvedAt: Day | null
+}
+
+export interface MenuItem { id: string; day: Day; meal: Meal; recipeId: string; portions: number }
+export interface MenuPlan { weekStart: Day; status: 'draft' | 'approved'; items: MenuItem[]; approvedBy: string | null }
+
+export interface NormLine { ingredientId: string; gross: number; price: number }
+export interface ProductionOrder {
+  id: string
+  menuItemId: string
+  day: Day
+  meal: Meal
+  recipeId: string
+  /** Картын аль хувилбараар */
+  version: number
+  portions: number
+  /** Үүсэх үеийн норм, үнийн хуулбар: дараа өөрчлөгдөхгүй */
+  norm: NormLine[]
+  normCost: number
+  assigneeId: string | null
+  status: 'planned' | 'started' | 'done' | 'cancelled'
+  made: number | null
+  served: number | null
+  wasteReason: string | null
+  serveTemp: number | null
+  tempAction: string | null
+  doneBy: string | null
+}
+
+export const moveTypes = { receipt: 'Орлого', issue: 'Олголт', return: 'Буцаалт', count: 'Тооллого', waste: 'Акт, хаягдал' } as const
+export interface StockMove {
+  id: string
+  at: string
+  day: Day
+  type: keyof typeof moveTypes
+  ingredientId: string
+  /** Орцын нэгжээр: + орлого, − зарлага */
+  qty: number
+  /** 1 кг, л, ш-ийн өртөг, ₮ */
+  unitCost: number
+  expiry: Day | null
+  orderId: string | null
+  purchaseId: string | null
+  reason: string | null
+  by: string
+}
+export interface StockCount { id: string; day: Day; by: string; lines: { ingredientId: string; book: number; counted: number }[] }
+
+export interface Supplier { id: string; name: string; phone: string }
+export const purchaseStatuses = { draft: 'Батлуулах', approved: 'Хүлээж буй', received: 'Хүлээн авсан', paid: 'Төлсөн', cancelled: 'Цуцалсан' } as const
+export interface PurchaseOrder {
+  id: string
+  no: string
+  supplierId: string
+  dueDay: Day
+  lines: { ingredientId: string; qty: number; price: number; received: number | null }[]
+  status: keyof typeof purchaseStatuses
+  createdBy: string
+  approvedBy: string | null
+  receivedBy: string | null
+  receivedDay: Day | null
+  qualityOk: boolean | null
+  note: string | null
+  paidBy: string | null
+}
+
+export interface TempPoint { id: string; name: string; min: number | null; max: number; source: string }
+export interface TempLog { id: string; at: string; day: Day; pointId: string; temp: number; ok: boolean; action: string | null; by: string }
+export interface FoodSample { id: string; orderId: string; takenDay: Day; grams: number; keepUntil: Day; discardedDay: Day | null; by: string }
+export interface DutyLog { id: string; dutyId: string; day: Day; evidence: string; by: string }
+export interface ContractDoc { id: string; name: string; party: string; from: Day; to: Day }
+export type Answer = 'yes' | 'no' | 'na'
+export interface SelfCheck { id: string; day: Day; by: string; answers: Record<number, Answer> }
+export interface Certs { medical: Day | null; tb: Day | null; training: Day | null }
+
+export const shiftKinds = { morning: { name: 'Өглөө', time: '06:00–15:00', start: 6, hours: 8 }, evening: { name: 'Орой', time: '12:00–21:00', start: 12, hours: 8 }, long: { name: 'Урт', time: '07:00–20:00', start: 7, hours: 12 } } as const
+export type ShiftKind = keyof typeof shiftKinds
+export interface Shift { id: string; employeeId: string; day: Day; kind: ShiftKind; workedHours: number | null }
+
+export interface Settings {
+  headcount: number
+  budgetPerPortion: number
+  seasoning: number
+  productionLoss: number
+  gasStove: boolean
+  centralWater: boolean
+}
+
+export interface AppState {
+  schema: number
+  positions: Position[]
+  employees: Employee[]
+  access: Record<string, Access[]>
+  certs: Record<string, Certs>
+  shifts: Shift[]
+  ingredients: Ingredient[]
+  recipes: Recipe[]
+  menus: MenuPlan[]
+  orders: ProductionOrder[]
+  moves: StockMove[]
+  counts: StockCount[]
+  suppliers: Supplier[]
+  purchases: PurchaseOrder[]
+  tempPoints: TempPoint[]
+  tempLogs: TempLog[]
+  samples: FoodSample[]
+  dutyLogs: DutyLog[]
+  docs: ContractDoc[]
+  selfChecks: SelfCheck[]
+  settings: Settings
+  audit: { at: string; by: string; text: string }[]
+}
+
+/** Хэн, хэзээ хийж байна */
+export interface Ctx { userId: string; now: string; today: Day; id: () => string }
+export type Command = (s: AppState, c: Ctx) => AppState

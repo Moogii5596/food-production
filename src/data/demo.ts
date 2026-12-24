@@ -1,0 +1,167 @@
+// Зохиомол 200 хүний кемпийн сүүлийн 3 долоо хоног. Программын жинхэнэ командуудаар үүсгэдэг тул дүрэм зөрчсөн өгөгдөл гарахгүй.
+import { addDays, dayRange, weekday, weekStart, type Day } from '../domain/dates'
+import * as hygiene from '../domain/hygiene'
+import * as menu from '../domain/menu'
+import * as production from '../domain/production'
+import * as purchasing from '../domain/purchasing'
+import { saveRecipeDraft } from '../domain/recipes'
+import { checkQuestions } from '../domain/selfcheck'
+import * as staffing from '../domain/staffing'
+import * as stock from '../domain/stock'
+import type { Answer, AppState, Command, Meal, ShiftKind } from '../domain/types'
+import { baseState } from './base'
+
+const user = { manager: 'demo-2', chef: 'demo-3', lead: 'demo-4', keeper: 'demo-11', hygiene: 'demo-12', accountant: 'demo-13' }
+const cooks = ['demo-6', 'demo-7', 'demo-8', 'demo-9', 'demo-10']
+const lunch = ['Гуляш, нухаш, будаатай', 'Цуйван, үхрийн', 'Шарсан гуя, будаатай', 'Котлет, нухаштай', 'Плов, хонины', 'Будаатай хуурга', 'Терияки тахиа, будаатай']
+const dinner = ['Гурилтай шөл', 'Борш', 'Ногоотой шөл', 'Гурилтай шөл', 'Борш', 'Ногоотой шөл', 'Гурилтай шөл']
+const shelfDays: Record<string, number> = { Мах: 21, Ногоо: 12, 'Өндөг, сүү': 21 }
+
+export function demoState(today: Day): AppState {
+  const thisWeek = weekStart(today)
+  const firstWeek = addDays(thisWeek, -14)
+  const start = addDays(firstWeek, -4)
+  let s = baseState(start)
+  let n = 0
+  let seed = 7
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const at = (day: Day, hour: number, userId: string, ...commands: Command[]) => {
+    // 24 цагийн бүс +8 тул UTC руу шилжүүлнэ
+    const now = new Date(Date.parse(`${day}T00:00:00Z`) + (hour - 8) * 3600000).toISOString()
+    for (const command of commands) s = command(s, { userId, now, today: day, id: () => `d${++n}` })
+  }
+  const recipeId = (name: string) => s.recipes.find((r) => r.name === name)!.id
+  const unitOf = (id: string) => s.ingredients.find((i) => i.id === id)!
+
+  const planWeek = (week: Day) => dayRange(week, addDays(week, 6)).flatMap((day, i) =>
+    ([['Өдөр', lunch[i]!], ['Орой', dinner[i]!]] as [Meal, string][]).map(([meal, name]) =>
+      menu.saveMenuItem(week, { id: `m-${week}-${meal === 'Өдөр' ? 1 : 2}-${i}`, day, meal, recipeId: recipeId(name), portions: s.settings.headcount })))
+
+  // Доод үлдэгдэл: 7 хоногийн хэрэгцээний 12% орчим
+  const weekNeed = new Map<string, number>()
+  for (const name of [...lunch, ...dinner]) for (const i of s.recipes.find((r) => r.name === name)!.items) {
+    weekNeed.set(i.ingredientId, (weekNeed.get(i.ingredientId) ?? 0) + (i.netQty / unitOf(i.ingredientId).yieldRate) * 200)
+  }
+  s = {
+    ...s,
+    ingredients: s.ingredients.map((i) => {
+      const step = i.unit === 'ш' ? 10 : 500
+      return { ...i, minStock: Math.ceil(((weekNeed.get(i.id) ?? 0) * 0.12) / step) * step }
+    }),
+    certs: Object.fromEntries(s.employees.map((e, i) => [e.id, {
+      medical: addDays(today, i === 7 ? -3 : 18 + i * 11), tb: addDays(today, 60 + i * 17), training: addDays(today, 95),
+    }])),
+    dutyLogs: ([['clean-deep', 82], ['pest', 86], ['water-local', 120], ['safety-training', 87], ['fire-training', 40], ['vent-yearly', 210], ['gas-duct', 30], ['gas-vent', 30], ['clean-weekly', 25], ['water-tank', 25], ['latrine', 22]] as [string, number][])
+      .map(([dutyId, ago]) => ({ id: `d${++n}`, dutyId, day: addDays(today, -ago), evidence: 'Жишээ акт', by: user.hygiene })),
+    docs: [
+      { id: 'doc-1', name: 'Шавж, мэрэгч устгалын гэрээ', party: 'Жишээ Ариутгал ХХК', from: addDays(today, -341), to: addDays(today, 24) },
+      { id: 'doc-2', name: 'Хог хаягдал тээвэрлэх гэрээ', party: 'Жишээ Тээвэр ХХК', from: addDays(today, -160), to: addDays(today, 205) },
+      { id: 'doc-3', name: 'Мах нийлүүлэгчийн гэрчилгээ', party: 'Жишээ Мах ХХК', from: addDays(today, -359), to: addDays(today, 6) },
+      { id: 'doc-4', name: 'Хүнс тээврийн гэрээ', party: 'Жишээ Тээвэр ХХК', from: addDays(today, -60), to: addDays(today, 305) },
+    ],
+  }
+
+  const receive = (day: Day, late: boolean) => {
+    for (const p of s.purchases.filter((x) => x.status === 'approved' && x.dueDay <= day && (late || x.supplierId !== 'sup-veg' || x.dueDay !== addDays(thisWeek, -8)))) {
+      const short = p.supplierId === 'sup-dry' && p.dueDay === addDays(thisWeek, -8)
+      at(day, 6, user.keeper, purchasing.receivePurchase(p.id, {
+        lines: p.lines.map((l, i) => {
+          const days = shelfDays[unitOf(l.ingredientId).group]
+          return { ingredientId: l.ingredientId, received: short && i === 0 ? l.qty * 0.9 : l.qty, expiry: addDays(day, days ?? 180) }
+        }),
+        qualityOk: true, note: short ? 'Нэг бараа 10% дутуу ирсэн' : '',
+      }))
+    }
+  }
+
+  for (const day of dayRange(start, today)) {
+    const wd = weekday(day)
+    const nextWeek = addDays(weekStart(day), 7)
+    if (nextWeek <= thisWeek && wd === 3) at(day, 15, user.chef, ...planWeek(nextWeek))
+    if (nextWeek <= thisWeek && wd === 4) {
+      at(day, 10, user.manager, menu.approveMenu(nextWeek))
+      const need = purchasing.purchaseSuggestions(s, day, addDays(nextWeek, 6))
+      for (const supplier of s.suppliers) {
+        const lines = need.filter((x) => x.ingredient.supplierId === supplier.id).map((x) => ({
+          ingredientId: x.ingredient.id, qty: x.qty,
+          // Сүүлийн долоо хоногт үхрийн мах 4%-иар өссөн жишээ
+          price: Math.round((x.ingredient.pricePerBase * (nextWeek === thisWeek && x.ingredient.name === 'Үхрийн мах, цул' ? 1.04 : 1)) / 10) * 10,
+        }))
+        if (lines.length) at(day, 14, user.keeper, purchasing.createPurchase({ supplierId: supplier.id, dueDay: addDays(day, 2), lines }))
+      }
+      for (const p of s.purchases.filter((x) => x.status === 'draft')) at(day, 16, user.manager, purchasing.approvePurchase(p.id))
+      for (const p of s.purchases.filter((x) => x.status === 'received' && x.receivedDay! <= addDays(day, -5))) at(day, 17, user.accountant, purchasing.payPurchase(p.id))
+    }
+    if (wd === 6) receive(day, false)
+    if (wd === 0) receive(day, true)
+
+    for (const p of s.tempPoints) for (const hour of day === today ? [7] : [7, 19]) {
+      const bad = p.id === 'meat' && hour === 19 && day === addDays(thisWeek, -5)
+      const target = p.min === null ? p.max - 1.5 : (p.min + p.max) / 2
+      at(day, hour, hour === 7 ? user.lead : 'demo-5', hygiene.logTemp(p.id, bad ? 7.2 : Math.round((target + (rnd() - 0.5) * 1.6) * 10) / 10, bad ? 'Хаалга онгорхой байсан. Махыг нөөц хөргөгч рүү зөөж, 1 цагийн дараа дахин хэмжсэн.' : ''))
+    }
+    at(day, 9, user.lead, hygiene.completeDuty('clean-daily', ''))
+    if (day !== today) at(day, 20, 'demo-5', hygiene.completeDuty('clean-daily', ''))
+    if (wd === 6 && day !== today) at(day, 16, user.lead, hygiene.completeDuty('clean-weekly', ''), hygiene.completeDuty('water-tank', ''))
+    if (wd === 0 || wd === 3 || wd === 6) at(day, 10, 'demo-5', hygiene.completeDuty('latrine', ''))
+    for (const x of s.samples.filter((y) => !y.discardedDay && y.keepUntil < day)) if (day !== today) at(day, 8, user.hygiene, hygiene.discardSample(x.id))
+
+    for (const o of s.orders.filter((x) => x.day === day && x.status === 'planned').sort((a) => (a.meal === 'Өдөр' ? -1 : 1))) {
+      const evening = o.meal === 'Орой'
+      const cook = cooks[(wd + (evening ? 3 : 0)) % cooks.length]!
+      at(day, 6, user.chef, production.assignOrder(o.id, cook))
+      if (day === today && evening) continue
+      at(day, evening ? 13 : 7, user.keeper, stock.issueToOrder(o.id, o.norm.map((l) => {
+        const name = unitOf(l.ingredientId).name
+        const drift = name.startsWith('Үхрийн') ? 0.03 + rnd() * 0.05 : (rnd() - 0.4) * 0.04
+        const step = unitOf(l.ingredientId).unit === 'ш' ? 1 : 10
+        const want = Math.round((l.gross * o.portions * (1 + drift)) / step) * step
+        return { ingredientId: l.ingredientId, qty: Math.min(want, stock.usableQty(stock.stockLine(s, l.ingredientId), day)) }
+      })))
+      at(day, evening ? 15 : 8, cook, production.startOrder(o.id))
+      if (day === today) continue
+      const served = o.portions - Math.floor(rnd() * 13)
+      const soup = production.recipeOf(s, o).serve === 'soup'
+      const cool = day === addDays(thisWeek, -6) && evening
+      at(day, evening ? 18 : 12, cook, production.finishOrder(o.id, {
+        made: o.portions, served, wasteReason: served < o.portions ? (rnd() < 0.7 ? 'Хүн цөөн ирсэн' : 'Илүү хийсэн') : '',
+        serveTemp: cool ? 71 : Math.round((soup ? 78 : 69) + rnd() * 5), tempAction: cool ? 'Дахин буцалгаж 82°C болгосны дараа олгосон' : '',
+      }))
+      at(day, evening ? 19 : 13, user.lead, hygiene.takeSample(o.id, 150))
+    }
+    if (day === addDays(thisWeek, -4)) {
+      const cabbage = s.ingredients.find((i) => i.name === 'Байцаа')!
+      if (stock.stockLine(s, cabbage.id).qty >= 2000) at(day, 17, user.keeper, stock.writeOff(cabbage.id, 2000, 'Ялзарсан'))
+    }
+    if (wd === 6 && day >= firstWeek && day !== today) {
+      const lines = [...stock.stockOf(s.moves)].map(([ingredientId, l]) => ({ ingredientId, qty: Math.round(l.qty * (unitOf(ingredientId).name.startsWith('Үхрийн') ? 0.97 : 1)) }))
+      at(day, 20, user.keeper, stock.recordCount(lines))
+    }
+  }
+
+  // Ээлж: 5 өдөр ажиллаж, 2 өдөр дараалан амарна
+  const roster: [string, ShiftKind, number][] = [
+    [user.chef, 'morning', 5], [user.lead, 'morning', 5], ['demo-5', 'evening', 0], ['demo-6', 'morning', 1], ['demo-7', 'morning', 3],
+    ['demo-8', 'morning', 5], ['demo-9', 'evening', 2], ['demo-10', 'evening', 4], [user.keeper, 'morning', 5],
+  ]
+  for (const day of dayRange(firstWeek, addDays(thisWeek, 13))) for (const [id, kind, off] of roster) {
+    if (weekday(day) === off || weekday(day) === (off + 1) % 7) continue
+    const by = addDays(day, -7) < today ? addDays(day, -7) : today
+    at(by, 11, user.manager, staffing.setShift(id, day, kind))
+    if (day < today) at(day, 22, user.manager, staffing.recordHours(s.shifts.at(-1)!.id, rnd() < 0.12 ? 9 : 8))
+  }
+
+  const no = new Set([13, 14, 16, 31, 37, 45, 50])
+  const na = new Set([5, 7, 9, 24, 48])
+  const answers = Object.fromEntries(checkQuestions.map((q): [number, Answer] => [q.no, no.has(q.no) ? 'no' : na.has(q.no) ? 'na' : 'yes']))
+  s = { ...s, selfChecks: [{ id: 'check-1', day: addDays(today, -12), by: user.hygiene, answers }] }
+
+  // Хийх ажил үлдээнэ: ирэх 7 хоногийн цэс, нэг картын ноорог, нэг захиалга батлуулахаар хүлээнэ
+  at(today, 9, user.chef, ...planWeek(addDays(thisWeek, 7)))
+  const tsuivan = s.recipes.find((r) => r.name === 'Цуйван, үхрийн')!
+  at(today, 9, user.chef, saveRecipeDraft(tsuivan.id, { ...tsuivan, items: tsuivan.items.map((i, k) => (k === 0 ? { ...i, netQty: 85 } : i)) }))
+  const oil = s.ingredients.find((i) => i.name === 'Ургамлын тос')!
+  at(today, 9, user.keeper, purchasing.createPurchase({ supplierId: 'sup-dry', dueDay: addDays(today, 2), lines: [{ ingredientId: oil.id, qty: 10000, price: oil.pricePerBase }] }))
+
+  return { ...s, audit: [...s.audit].sort((a, b) => a.at.localeCompare(b.at)) }
+}

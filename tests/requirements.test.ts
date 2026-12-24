@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { demoMenu, ingredients, recipeById } from '../src/data'
-import { menuRequirements } from '../src/requirements'
-import type { Ingredient, MenuPlanItem, Recipe } from '../src/types'
+import { menuRequirements } from '../src/domain/requirements'
+import type { Ingredient } from '../src/domain/types'
 
-const meat: Ingredient = { id: 'a', name: 'Мах', group: '', unit: 'г', yieldRate: 0.8, pricePerBase: 10000 }
-const recipe = (id: string, netQty: number): Recipe =>
-  ({ id, name: '', category: '', version: 1, status: 'draft', items: [{ ingredientId: 'a', netQty }] })
-const rs = new Map([['x', recipe('x', 80)], ['y', recipe('y', 40)]])
-const item = (recipeId: string, portions: number): MenuPlanItem => ({ id: recipeId, day: 0, meal: 'Өдөр', recipeId, portions })
+const meat: Ingredient = { id: 'a', name: 'Мах', group: '', unit: 'г', yieldRate: 0.8, pricePerBase: 10000, minStock: 0, allergens: [], supplierId: null, prices: [] }
+const recipe = (netQty: number) => ({ items: [{ ingredientId: 'a', netQty }] })
+const rs = new Map([['x', recipe(80)], ['y', recipe(40)]])
+const item = (recipeId: string, portions: number) => ({ recipeId, portions })
 
 describe('menuRequirements', () => {
   it('хоёр хоолны ижил орцыг нэгтгэнэ', () => {
@@ -20,9 +18,5 @@ describe('menuRequirements', () => {
   })
   it.each([0, -5, 1.5, NaN])('буруу порцыг (%s) тооцохгүй', (p) => {
     expect(() => menuRequirements([item('x', p)], rs, new Map([['a', meat]]))).toThrow('Порцын тоо')
-  })
-  it('demo: 10 хоол, 7 хоног, 200 порцоор', () => {
-    expect(new Set(demoMenu.map((i) => i.recipeId)).size).toBe(10)
-    expect(menuRequirements(demoMenu, recipeById, ingredients).portions).toBe(2800)
   })
 })

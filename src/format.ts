@@ -1,4 +1,4 @@
-import type { Unit } from './types'
+import type { Unit } from './domain/types'
 
 const group = (n: number, digits: number) =>
   n.toLocaleString('en-US', { maximumFractionDigits: digits })

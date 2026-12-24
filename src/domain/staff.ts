@@ -1,5 +1,6 @@
-// Ажилтны бүртгэлийн дүрэм. Төлөвийг өөрчлөхгүй, шинэ төлөв буцаана. Дүрэм зөрчвөл StaffError.
+// Ажилтны бүртгэлийн дүрэм. Төлөвийг өөрчлөхгүй, шинэ төлөв буцаана. Дүрэм зөрчвөл RuleError.
 import { nextAutoCode } from './code'
+import { fail } from './errors'
 import { cleanName, normalizeName, orNull } from './names'
 import { compactPhone, EXTRA_PHONES_MAX, invalidPhones, normalizeExtraPhones, splitPhones } from './phones'
 import { lifecycleActions, terminationFormError, type TerminationForm, type TerminationReason } from './termination'
@@ -47,8 +48,6 @@ export interface EmployeeInput {
   status: Exclude<EmployeeStatus, 'TERMINATED'>
 }
 
-export class StaffError extends Error {}
-const fail = (message: string): never => { throw new StaffError(message) }
 
 const AUTO_CODE_PREFIX = 'Z'
 
@@ -78,22 +77,22 @@ function resolveInput(state: StaffState, input: EmployeeInput, current?: Employe
 
 const notTerminated = { terminatedAt: null, terminationReason: null, terminationNote: null }
 const find = (state: StaffState, id: string) => state.employees.find((e) => e.id === id) ?? fail('Ажилтан олдсонгүй')
-const replace = (state: StaffState, next: Employee): StaffState =>
+const replace = <S extends StaffState>(state: S, next: Employee): S =>
   ({ ...state, employees: state.employees.map((e) => (e.id === next.id ? next : e)) })
 
-export function createEmployee(state: StaffState, id: string, input: EmployeeInput): StaffState {
+export function createEmployee<S extends StaffState>(state: S, id: string, input: EmployeeInput): S {
   const e: Employee = { id, ...resolveInput(state, input), ...notTerminated, rehiredFromId: null }
   return { ...state, employees: [...state.employees, e] }
 }
 
-export function updateEmployee(state: StaffState, id: string, input: EmployeeInput): StaffState {
+export function updateEmployee<S extends StaffState>(state: S, id: string, input: EmployeeInput): S {
   const e = find(state, id)
   if (e.status === 'TERMINATED') fail('Ажлаас гарсан хүний бүртгэлийг засахгүй')
   if (!input.employeeCode.trim()) fail('Код оруулна уу')
   return replace(state, { ...e, ...resolveInput(state, input, e) })
 }
 
-export function terminateEmployee(state: StaffState, id: string, form: TerminationForm, today: string): StaffState {
+export function terminateEmployee<S extends StaffState>(state: S, id: string, form: TerminationForm, today: string): S {
   const e = find(state, id)
   if (e.status === 'TERMINATED') fail('Аль хэдийн ажлаас гарсан')
   const error = terminationFormError(form, today)
@@ -105,7 +104,7 @@ export function terminateEmployee(state: StaffState, id: string, form: Terminati
 }
 
 /** Хуучин бүртгэл түүх хэвээр үлдэж, шинэ бүртгэл үүснэ. Код өгөөгүй бол хуучин код. */
-export function rehireEmployee(state: StaffState, oldId: string, newId: string, code = ''): StaffState {
+export function rehireEmployee<S extends StaffState>(state: S, oldId: string, newId: string, code = ''): S {
   const old = find(state, oldId)
   if (old.status !== 'TERMINATED') fail('Ажлаас гараагүй байна')
   if (!lifecycleActions(old, state.employees).rehire) fail('Энэ хүнийг аль хэдийн дахин ажилд авсан')
@@ -118,7 +117,7 @@ export function rehireEmployee(state: StaffState, oldId: string, newId: string, 
   return { ...state, employees: [...state.employees, e] }
 }
 
-export function savePosition(state: StaffState, position: Position): StaffState {
+export function savePosition<S extends StaffState>(state: S, position: Position): S {
   const name = cleanName(position.name) || fail('Нэр оруулна уу')
   const dup = state.positions.find((p) => p.id !== position.id && normalizeName(p.name) === normalizeName(name))
   if (dup) fail(`«${dup.name}» албан тушаал бүртгэлтэй байна`)

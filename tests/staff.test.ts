@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import staffJson from '../src/data/staff.json'
-import { nextAutoCode } from '../src/staff/code'
-import { modules, permissionTemplates } from '../src/staff/permissions'
-import { invalidPhones, normalizeExtraPhones, splitPhones } from '../src/staff/phones'
+import { nextAutoCode } from '../src/domain/code'
+import { defaultAccess, moduleKeys } from '../src/domain/access'
+import { invalidPhones, normalizeExtraPhones, splitPhones } from '../src/domain/phones'
 import {
   createEmployee, rehireEmployee, savePosition, terminateEmployee, updateEmployee, type EmployeeInput, type StaffState,
-} from '../src/staff/staff'
-import { terminationFormError } from '../src/staff/termination'
+} from '../src/domain/staff'
+import { terminationFormError } from '../src/domain/termination'
 
 const TODAY = '2026-10-17'
 
@@ -87,6 +87,6 @@ describe('ажилтны бүртгэл', () => {
 
 describe('demo', () => {
   it('албан тушаал бүр бүтэн эрхийн загвартай', () => {
-    for (const p of staffJson.positions) expect(permissionTemplates[p.id]).toHaveLength(modules.length)
+    for (const p of staffJson.positions) expect(defaultAccess[p.id]).toHaveLength(moduleKeys.length)
   })
 })

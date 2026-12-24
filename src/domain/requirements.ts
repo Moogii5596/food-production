@@ -1,12 +1,13 @@
 import { costRecipe, defaultRates } from './costing'
-import type { Ingredient, MenuPlanItem, Recipe } from './types'
+import { fail, need } from './errors'
+import type { Ingredient, RecipeItem } from './types'
 
 export const isValidPortions = (n: number) => Number.isInteger(n) && n >= 1 && n <= 10000
 
 /** Цэсийн бүх хоолны орцыг нэгтгэнэ: ижил орц нэг мөр болно. */
 export function menuRequirements(
-  items: readonly MenuPlanItem[],
-  recipes: ReadonlyMap<string, Recipe>,
+  items: readonly { recipeId: string; portions: number }[],
+  recipes: ReadonlyMap<string, { items: readonly RecipeItem[] }>,
   ingredients: ReadonlyMap<string, Ingredient>,
   rates = defaultRates,
 ) {
@@ -14,10 +15,8 @@ export function menuRequirements(
   let totalCost = 0
   let portions = 0
   for (const item of items) {
-    if (!isValidPortions(item.portions)) throw new Error(`Порцын тоо буруу: ${item.portions}`)
-    const recipe = recipes.get(item.recipeId)
-    if (!recipe) throw new Error(`${item.recipeId} карт олдсонгүй`)
-    const cost = costRecipe(recipe, ingredients, rates)
+    if (!isValidPortions(item.portions)) fail(`Порцын тоо буруу: ${item.portions}`)
+    const cost = costRecipe(need(recipes.get(item.recipeId), `${item.recipeId} карт олдсонгүй`), ingredients, rates)
     totalCost += cost.total * item.portions
     portions += item.portions
     for (const line of cost.lines) {

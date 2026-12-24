@@ -1,0 +1,82 @@
+// Бүх өгөгдөл нэг төлөвт. Хөтчид хадгална; датабаазтай болоход зөвхөн энэ файл солигдоно.
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { demoState } from './data/demo'
+import { can, type Access, type Module } from './domain/access'
+import { todayUb, type Day } from './domain/dates'
+import { RuleError } from './domain/errors'
+import type { AppState, Command } from './domain/types'
+
+const stateKey = 'food-production.state'
+const userKey = 'food-production.user'
+const defaultUser = 'demo-2'
+
+/** Зөвхөн хэрэглэгч өөрчилсний дараа хадгалдаг. Тиймээс хөндөөгүй demo өдөр бүр шинэ огноотой гарна. */
+function load(today: Day): AppState {
+  try {
+    const s = JSON.parse(localStorage.getItem(stateKey) ?? 'null') as AppState | null
+    if (s?.schema === 1 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
+  } catch { /* эвдэрсэн хадгалалт: demo-оор эхэлнэ */ }
+  return demoState(today)
+}
+const loadUser = () => { try { return localStorage.getItem(userKey) } catch { return null } }
+
+interface Store {
+  s: AppState
+  today: Day
+  userId: string
+  setUser: (id: string) => void
+  /** Дүрмийн алдааг текст болгоно; бусад алдааг нуухгүй */
+  run: (c: Command) => string | null
+  allow: (m: Module, level: Access) => boolean
+  reset: () => void
+  saved: boolean
+}
+const Context = createContext<Store | null>(null)
+export const useStore = () => useContext(Context)!
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [today, setToday] = useState(() => todayUb())
+  const [s, setS] = useState(() => load(today))
+  const [userId, setUserId] = useState(() => loadUser() ?? defaultUser)
+  const [saved, setSaved] = useState(true)
+  const latest = useRef(s)
+  const put = useCallback((next: AppState) => { latest.current = next; setS(next) }, [])
+
+  useEffect(() => {
+    const tick = () => setToday(todayUb())
+    // Өөр цонхонд өөрчилбөл хуучин төлвөөр дарж бичихгүй
+    const other = (e: StorageEvent) => { if (e.key === stateKey) put(load(todayUb())) }
+    const timer = setInterval(tick, 60000)
+    addEventListener('focus', tick)
+    addEventListener('storage', other)
+    return () => { clearInterval(timer); removeEventListener('focus', tick); removeEventListener('storage', other) }
+  }, [put])
+
+  const known = s.employees.some((e) => e.id === userId && e.status === 'ACTIVE')
+  const current = known ? userId : s.employees.find((e) => e.status === 'ACTIVE')!.id
+  const value = useMemo<Store>(() => ({
+    s, today, userId: current, saved,
+    setUser: (id) => { setUserId(id); try { localStorage.setItem(userKey, id) } catch { /* зөвхөн энэ удаа */ } },
+    run: (command) => {
+      try {
+        const next = command(latest.current, { userId: current, now: new Date().toISOString(), today: todayUb(), id: () => crypto.randomUUID() })
+        put(next)
+        try { localStorage.setItem(stateKey, JSON.stringify(next)); setSaved(true) } catch { setSaved(false) }
+        return null
+      } catch (e) {
+        if (e instanceof RuleError) return e.message
+        throw e
+      }
+    },
+    allow: (m, level) => can(s, current, m, level),
+    reset: () => { try { localStorage.removeItem(stateKey) } catch { /* хадгалалт байхгүй */ } put(demoState(todayUb())) },
+  }), [s, today, current, saved, put])
+  return <Context.Provider value={value}>{children}</Context.Provider>
+}
+
+/** Нэг маягтын алдаа + үйлдэл */
+export function useRun() {
+  const { run } = useStore()
+  const [error, setError] = useState<string | null>(null)
+  return { error, act: (c: Command, then?: () => void) => { const e = run(c); setError(e); if (!e) then?.() } }
+}

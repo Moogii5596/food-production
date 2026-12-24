@@ -1,0 +1,89 @@
+import { log, require } from './access'
+import { addDays, daysBetween, isDay, type Day } from './dates'
+import { fail, need } from './errors'
+import { findOrder } from './production'
+import { cleanName } from './names'
+import type { AppState, Command, ContractDoc, Settings, TempPoint } from './types'
+
+export const pointLimit = (p: TempPoint) => (p.min === null ? `${p.max}°C ба түүнээс доош` : `${p.min}…${p.max}°C`)
+export const pointOk = (p: TempPoint, t: number) => (p.min === null || t >= p.min) && t <= p.max
+/** Өдөрт 2 удаа (санал). Эх: А/406, 7.10 */
+export const tempChecksPerDay = 2
+
+export const logTemp = (pointId: string, temp: number, action: string): Command => (s, c) => {
+  require(s, c, 'hygiene', 'edit')
+  const p = need(s.tempPoints.find((x) => x.id === pointId), 'Хэмжих цэг олдсонгүй')
+  if (!Number.isFinite(temp) || temp < -60 || temp > 60) fail('Хэм буруу байна')
+  const ok = pointOk(p, temp)
+  if (!ok && !action.trim()) fail(`Норм ${pointLimit(p)}. Авсан арга хэмжээг бичнэ үү`)
+  const entry = { id: c.id(), at: c.now, day: c.today, pointId, temp, ok, action: action.trim() || null, by: c.userId }
+  return log({ ...s, tempLogs: [...s.tempLogs, entry] }, c, `Хэм: ${p.name}, ${temp}°C${ok ? '' : ', НОРМООС ГАДУУР'}`)
+}
+
+/** 150 г, хоол дууссанаас хойш 3 хоног: зөрсөн заалтуудаас хатууг нь авав (А/166; А/406, 9.3; RCP 39, 7.11.3) */
+export const sampleRule = { grams: 150, days: 3 }
+export const takeSample = (orderId: string, grams: number): Command => (s, c) => {
+  require(s, c, 'hygiene', 'edit')
+  const o = findOrder(s, orderId)
+  if (o.status !== 'started' && o.status !== 'done') fail('Хийж эхлээгүй хоолноос дээж авахгүй')
+  if (s.samples.some((x) => x.orderId === orderId)) fail('Энэ хоолны дээж бүртгэлтэй байна')
+  if (!(grams >= sampleRule.grams)) fail(`Дээж ${sampleRule.grams} г-аас доошгүй байна`)
+  const x = { id: c.id(), orderId, takenDay: c.today, grams, keepUntil: addDays(c.today, sampleRule.days), discardedDay: null, by: c.userId }
+  return log({ ...s, samples: [...s.samples, x] }, c, `Дээж авав: ${o.day} ${o.meal}, ${grams} г`)
+}
+export const discardSample = (id: string): Command => (s, c) => {
+  require(s, c, 'hygiene', 'edit')
+  const x = need(s.samples.find((y) => y.id === id), 'Дээж олдсонгүй')
+  if (x.discardedDay) fail('Дээжийг аль хэдийн устгасан')
+  if (c.today <= x.keepUntil) fail(`Дээжийг ${x.keepUntil} дуустал хадгална`)
+  return log({ ...s, samples: s.samples.map((y) => (y === x ? { ...x, discardedDay: c.today } : y)) }, c, 'Дээж устгав')
+}
+
+export interface Duty { id: string; name: string; everyDays: number; perDay: number; owner: string; source: string; evidence: boolean; when?: (s: Settings) => boolean }
+/** Давтамжийн эх сурвалжийг заалтын дугаараар өгөв. Хариуцагч нь санал. */
+export const duties: Duty[] = [
+  { id: 'clean-daily', name: 'Урсгал цэвэрлэгээ', everyDays: 1, perDay: 2, owner: 'Ээлж', source: 'А/406, 12.5', evidence: false },
+  { id: 'clean-weekly', name: 'Их цэвэрлэгээ', everyDays: 7, perDay: 1, owner: 'Бүгд', source: 'А/406, 12.4', evidence: false },
+  { id: 'clean-deep', name: 'Төгс цэвэрлэгээ (2–3 сар)', everyDays: 90, perDay: 1, owner: 'Менежер', source: 'А/406, 12.4', evidence: true },
+  { id: 'pest', name: 'Шавж, мэрэгч устгал, гэрээт байгууллага', everyDays: 91, perDay: 1, owner: 'Менежер', source: 'А/406, 12.9', evidence: true },
+  { id: 'water-central', name: 'Ундны усны шинжилгээ', everyDays: 365, perDay: 1, owner: 'Эрүүл ахуйч', source: 'А/406, 3.1.2', evidence: true, when: (x) => x.centralWater },
+  { id: 'water-local', name: 'Ундны усны шинжилгээ (хэсгийн ус)', everyDays: 182, perDay: 1, owner: 'Эрүүл ахуйч', source: 'А/406, 3.1.2', evidence: true, when: (x) => !x.centralWater },
+  { id: 'water-tank', name: 'Усны нөөцийн сав угаах, халдваргүйтгэх', everyDays: 7, perDay: 1, owner: 'Ээлж', source: 'А/406, 3.1.3', evidence: false, when: (x) => !x.centralWater },
+  { id: 'latrine', name: 'Нүхэн жорлон, угаадасны нүх цэвэрлэх (7 хоногт 2)', everyDays: 3, perDay: 1, owner: 'Ээлж', source: 'А/406, 3.2.6', evidence: false, when: (x) => !x.centralWater },
+  { id: 'safety-training', name: 'ХАБЭА сургалт, шалгалт (жилд 2)', everyDays: 182, perDay: 1, owner: 'Менежер', source: 'ХАБЭА-н хууль, 17.4', evidence: true },
+  { id: 'fire-training', name: 'Галын сургалт, дадлага (жилд 2)', everyDays: 182, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 2.3', evidence: true },
+  { id: 'vent-yearly', name: 'Агаар сэлгэлтийн үйлчилгээ', everyDays: 365, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 4.14', evidence: true },
+  { id: 'gas-duct', name: 'Агааржуулах суваг цэвэрлэх (хийн зуух)', everyDays: 91, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 4.26', evidence: true, when: (x) => x.gasStove },
+  { id: 'gas-vent', name: 'Агааржуулалтын систем шалгах (хийн зуух)', everyDays: 182, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 4.26', evidence: true, when: (x) => x.gasStove },
+]
+export function dutyStatus(s: AppState, today: Day) {
+  return duties.filter((d) => !d.when || d.when(s.settings)).map((duty) => {
+    const logs = s.dutyLogs.filter((l) => l.dutyId === duty.id)
+    const last = logs.reduce<Day | null>((m, l) => (m === null || l.day > m ? l.day : m), null)
+    const doneToday = logs.filter((l) => l.day === today).length
+    // Өдөр бүрийн ажил тоогоо гүйцээгүй бол өнөөдөр; бусад нь сүүлийнхээс давтамжаар
+    const next = duty.everyDays === 1 ? (doneToday >= duty.perDay ? addDays(today, 1) : today) : last ? addDays(last, duty.everyDays) : today
+    return { duty, last, next, doneToday, daysLeft: daysBetween(today, next) }
+  }).sort((a, b) => a.daysLeft - b.daysLeft)
+}
+export const completeDuty = (dutyId: string, evidence: string): Command => (s, c) => {
+  require(s, c, 'hygiene', 'edit')
+  const d = need(duties.find((x) => x.id === dutyId), 'Үүрэг олдсонгүй')
+  if (d.evidence && !evidence.trim()) fail('Акт, шинжилгээ, баримтын дугаарыг бичнэ үү')
+  return log({ ...s, dutyLogs: [...s.dutyLogs, { id: c.id(), dutyId, day: c.today, evidence: evidence.trim(), by: c.userId }] }, c, `Үүрэг хийсэн: ${d.name}`)
+}
+
+export const saveDoc = (id: string | null, f: Omit<ContractDoc, 'id'>): Command => (s, c) => {
+  require(s, c, 'hygiene', 'approve')
+  const name = cleanName(f.name) || fail('Нэр оруулна уу')
+  if (!isDay(f.from) || !isDay(f.to) || f.to < f.from) fail('Эхлэх, дуусах огноог шалгана уу')
+  const next = { ...f, name, party: cleanName(f.party), id: id ?? c.id() }
+  return log({ ...s, docs: id ? s.docs.map((d) => (d.id === id ? next : d)) : [...s.docs, next] }, c, `Гэрээ, гэрчилгээ: ${name}`)
+}
+export const saveSettings = (f: Settings): Command => (s, c) => {
+  require(s, c, 'staff', 'edit')
+  if (!Number.isInteger(f.headcount) || f.headcount < 1 || f.headcount > 10000) fail('Хүний тоо 1–10,000 байна')
+  if (!(f.budgetPerPortion > 0)) fail('Порцын төсөв 0-ээс их байна')
+  for (const x of [f.seasoning, f.productionLoss]) if (!(x >= 0 && x <= 0.5)) fail('Хувь 0–50 хооронд байна')
+  return log({ ...s, settings: f }, c, 'Тохиргоо өөрчлөв')
+}

@@ -1,0 +1,201 @@
+import { baseSize } from './costing'
+import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
+import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
+import { fullName } from './names'
+import { recipeOf } from './production'
+import { moveCost, stockOf } from './stock'
+import { certNames } from './staffing'
+import { shiftKinds, type AppState, type Certs, type Meal } from './types'
+import type { Module } from './access'
+
+const done = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status === 'done' && inRange(o.day, from, to))
+const live = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status !== 'cancelled' && inRange(o.day, from, to))
+/** Олгосон − буцаасан, ₮ (эерэг) */
+const actualCost = (s: AppState, orderIds: Set<string>) =>
+  s.moves.reduce((n, m) => (m.orderId && orderIds.has(m.orderId) ? n - moveCost(s, m) : n), 0)
+
+/** 1. Цэсийн төлөвлөгөө ба гүйцэтгэл */
+export function planVsMade(s: AppState, from: Day, to: Day) {
+  return live(s, from, to).map((o) => ({ order: o, name: recipeOf(s, o).name, planned: o.portions, made: o.made, served: o.served }))
+    .sort((a, b) => a.order.day.localeCompare(b.order.day) || a.order.meal.localeCompare(b.order.meal))
+}
+
+/** 2. Норм ба бодит зарцуулалт. Зөвхөн дууссан даалгавар; норм нь хийсэн порцоор. */
+export function normVsActual(s: AppState, from: Day, to: Day) {
+  const orders = done(s, from, to)
+  const ids = new Set(orders.map((o) => o.id))
+  const rows = new Map<string, { norm: number; actual: number; actualCost: number; normCost: number }>()
+  const row = (id: string) => rows.get(id) ?? rows.set(id, { norm: 0, actual: 0, actualCost: 0, normCost: 0 }).get(id)!
+  const unit = new Map(s.ingredients.map((i) => [i.id, i]))
+  for (const o of orders) for (const n of o.norm) {
+    const r = row(n.ingredientId)
+    r.norm += n.gross * o.made!
+    r.normCost += ((n.gross * o.made!) / baseSize(unit.get(n.ingredientId)!.unit)) * n.price
+  }
+  const issuedOrders = new Set<string>()
+  for (const m of s.moves) if (m.orderId && ids.has(m.orderId)) {
+    const r = row(m.ingredientId)
+    r.actual -= m.qty
+    r.actualCost -= moveCost(s, m)
+    issuedOrders.add(m.orderId)
+  }
+  const lines = [...rows].map(([id, r]) => ({ ingredient: unit.get(id)!, ...r, diff: r.actual - r.norm, percent: r.norm ? ((r.actual - r.norm) / r.norm) * 100 : null, diffCost: r.actualCost - r.normCost }))
+    .sort((a, b) => b.diffCost - a.diffCost)
+  const last = orders.reduce((m, o) => (o.day > m ? o.day : m), '')
+  const missingIssue = orders.length - issuedOrders.size
+  const counted = s.counts.some((x) => x.day >= last)
+  return { lines, orders: orders.length, missingIssue, provisional: orders.length > 0 && (missingIssue > 0 || !counted) }
+}
+
+/** 3. Порцын өртөг ба төсөв, өдрөөр. Бодит өртөгт амтлагчийн хувийг нэмнэ (агуулахаар явдаггүй). */
+export function dailyCost(s: AppState, from: Day, to: Day) {
+  return dayRange(from, to).flatMap((day) => {
+    const orders = done(s, day, day)
+    const served = orders.reduce((n, o) => n + o.served!, 0)
+    if (!served) return []
+    const cost = actualCost(s, new Set(orders.map((o) => o.id))) * (1 + s.settings.seasoning)
+    return [{ day, served, cost, perPortion: cost / served }]
+  })
+}
+
+/** 4. Хаягдал: хоол (порц, норм өртгөөр) ба орц (акт) */
+export function wasteReport(s: AppState, from: Day, to: Day) {
+  const rows = new Map<string, { reason: string; portions: number; cost: number }>()
+  const add = (reason: string, portions: number, cost: number) => {
+    const r = rows.get(reason) ?? { reason, portions: 0, cost: 0 }
+    rows.set(reason, { reason, portions: r.portions + portions, cost: r.cost + cost })
+  }
+  for (const o of done(s, from, to)) if (o.made! > o.served!) add(`Хоол: ${o.wasteReason}`, o.made! - o.served!, (o.made! - o.served!) * o.normCost)
+  for (const m of s.moves) if (m.type === 'waste' && inRange(m.day, from, to)) add(`Орц: ${m.reason}`, 0, -moveCost(s, m))
+  return [...rows.values()].sort((a, b) => b.cost - a.cost)
+}
+
+/** 5. Агуулахын үлдэгдэл, хугацаа */
+export function stockReport(s: AppState, today: Day) {
+  const stock = stockOf(s.moves)
+  return s.ingredients.map((ingredient) => {
+    const line = stock.get(ingredient.id) ?? { qty: 0, lots: [], avgCost: 0 }
+    const expiry = line.lots.reduce<Day | null>((m, l) => (l.expiry && (!m || l.expiry < m) ? l.expiry : m), null)
+    return {
+      ingredient, qty: line.qty, value: (line.qty / baseSize(ingredient.unit)) * line.avgCost, expiry,
+      low: line.qty < ingredient.minStock, expired: expiry !== null && expiry < today, expiring: expiry !== null && expiry >= today && daysBetween(today, expiry) <= 3,
+    }
+  })
+}
+
+/** 6. Нийлүүлэгчийн үнэлгээ: хугацаа, тоо, чанар */
+export function supplierReport(s: AppState, from: Day, to: Day) {
+  return s.suppliers.flatMap((supplier) => {
+    const got = s.purchases.filter((p) => p.supplierId === supplier.id && p.receivedDay && inRange(p.receivedDay, from, to))
+    if (!got.length) return []
+    const share = (f: (p: (typeof got)[number]) => boolean) => (got.filter(f).length / got.length) * 100
+    return [{ supplier, orders: got.length, onTime: share((p) => p.receivedDay! <= p.dueDay), complete: share((p) => p.lines.every((l) => l.received! >= l.qty)), quality: share((p) => p.qualityOk === true) }]
+  })
+}
+
+/** 7. Ажилтны цаг, порц/хүн-цаг */
+export function hoursReport(s: AppState, from: Day, to: Day) {
+  const shifts = s.shifts.filter((x) => inRange(x.day, from, to))
+  const rows = s.employees.flatMap((employee) => {
+    const mine = shifts.filter((x) => x.employeeId === employee.id)
+    if (!mine.length) return []
+    return [{ employee, planned: mine.reduce((n, x) => n + shiftKinds[x.kind].hours, 0), worked: mine.reduce((n, x) => n + (x.workedHours ?? 0), 0), missing: mine.filter((x) => x.workedHours === null).length }]
+  })
+  const worked = rows.reduce((n, r) => n + r.worked, 0)
+  const served = done(s, from, to).reduce((n, o) => n + o.served!, 0)
+  return { rows, worked, served, perHour: worked ? served / worked : null }
+}
+
+/** 8. Эрүүл ахуйн биелэлт: хийх ёстой ба хийсэн бүртгэл */
+export function hygieneReport(s: AppState, from: Day, to: Day, today: Day) {
+  const days = dayRange(from, to < today ? to : today)
+  const temps = days.reduce((n, d) => n + s.tempPoints.reduce((k, p) => k + Math.min(tempChecksPerDay, s.tempLogs.filter((l) => l.day === d && l.pointId === p.id).length), 0), 0)
+  const orders = done(s, from, to)
+  const sampled = new Set(s.samples.map((x) => x.orderId))
+  const daily = duties.filter((d) => d.everyDays === 1)
+  const cleaned = days.reduce((n, d) => n + daily.reduce((k, x) => k + Math.min(x.perDay, s.dutyLogs.filter((l) => l.dutyId === x.id && l.day === d).length), 0), 0)
+  return [
+    { name: 'Хөргөгч, хөлдөөгчийн хэм', due: days.length * s.tempPoints.length * tempChecksPerDay, done: temps },
+    { name: 'Хоолны дээж', due: orders.length, done: orders.filter((o) => sampled.has(o.id)).length },
+    { name: 'Урсгал цэвэрлэгээ', due: days.length * daily.reduce((n, d) => n + d.perDay, 0), done: cleaned },
+    { name: 'Олгох хэм нормт', due: orders.length, done: orders.filter((o) => !o.tempAction).length },
+  ]
+}
+
+/** 9. Сарын нэгдсэн тайлан */
+export function summary(s: AppState, from: Day, to: Day, today: Day) {
+  const orders = live(s, from, to).filter((o) => o.day <= today)
+  const finished = done(s, from, to)
+  const planned = orders.reduce((n, o) => n + o.portions, 0)
+  const made = finished.reduce((n, o) => n + o.made!, 0)
+  const served = finished.reduce((n, o) => n + o.served!, 0)
+  const cost = dailyCost(s, from, to).reduce((n, d) => n + d.cost, 0)
+  const norm = normVsActual(s, from, to)
+  const waste = wasteReport(s, from, to)
+  const hygiene = hygieneReport(s, from, to, today)
+  const due = hygiene.reduce((n, r) => n + r.due, 0)
+  return {
+    planned, made, served, cost, perPortion: served ? cost / served : null, budget: s.settings.budgetPerPortion * served,
+    normDiffCost: norm.lines.reduce((n, l) => n + l.diffCost, 0), provisional: norm.provisional, topOver: norm.lines.filter((l) => l.diffCost > 0).slice(0, 3),
+    wasteCost: waste.reduce((n, w) => n + w.cost, 0), wastePercent: made ? ((made - served) / made) * 100 : null,
+    hygienePercent: due ? (hygiene.reduce((n, r) => n + r.done, 0) / due) * 100 : null, perHour: hoursReport(s, from, to).perHour,
+  }
+}
+
+export interface Alert { level: 'high' | 'mid'; module: Module; text: string; href: string }
+const mealOrder: Record<Meal, number> = { Өглөө: 0, Өдөр: 1, Орой: 2 }
+export const sortOrders = <T extends { day: Day; meal: Meal }>(list: readonly T[]) =>
+  [...list].sort((a, b) => a.day.localeCompare(b.day) || mealOrder[a.meal] - mealOrder[b.meal])
+
+/** Анхаарах зүйлс, эрсдэлээр эрэмбэлсэн */
+export function alerts(s: AppState, today: Day): Alert[] {
+  const out: Alert[] = []
+  const add = (level: Alert['level'], module: Module, href: string, text: string) => out.push({ level, module, href, text })
+  const n = (list: readonly unknown[]) => list.length
+
+  const late = s.orders.filter((o) => o.day < today && (o.status === 'planned' || o.status === 'started'))
+  if (n(late)) add('high', 'production', '#production', `${n(late)} өнгөрсөн даалгавар дуусаагүй`)
+  const free = s.orders.filter((o) => o.day === today && o.status === 'planned' && !o.assigneeId)
+  if (n(free)) add('high', 'production', '#production', `Өнөөдрийн ${n(free)} даалгавар хариуцагчгүй`)
+
+  const stock = stockReport(s, today)
+  for (const r of stock.filter((x) => x.expired)) add('high', 'stock', '#stock', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дууссан, акт хийнэ`)
+  for (const r of stock.filter((x) => x.expiring)) add('mid', 'stock', '#stock', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дуусна`)
+  const low = stock.filter((x) => x.low)
+  if (n(low)) add('mid', 'stock', '#stock-purchases', `${n(low)} бараа доод үлдэгдлээс бага: ${low.slice(0, 3).map((x) => x.ingredient.name).join(', ')}${n(low) > 3 ? '…' : ''}`)
+  const latePo = s.purchases.filter((p) => p.status === 'approved' && p.dueDay < today)
+  if (n(latePo)) add('high', 'stock', '#stock-purchases', `Хугацаа хэтэрсэн захиалга: ${latePo.map((p) => p.no).join(', ')}`)
+  const waiting = s.purchases.filter((p) => p.status === 'draft')
+  if (n(waiting)) add('mid', 'stock', '#stock-purchases', `${n(waiting)} захиалга батлуулахаар хүлээж байна`)
+  const unpaid = s.purchases.filter((p) => p.status === 'received')
+  if (n(unpaid)) add('mid', 'payment', '#stock-purchases', `${n(unpaid)} захиалгын төлбөр хийгдээгүй`)
+
+  const badTemp = s.tempLogs.filter((l) => l.day === today && !l.ok)
+  if (n(badTemp)) add('high', 'hygiene', '#hygiene', `Өнөөдөр ${n(badTemp)} хэмжилт нормоос гадуур`)
+  const unmeasured = s.tempPoints.filter((p) => !s.tempLogs.some((l) => l.day === today && l.pointId === p.id))
+  if (n(unmeasured)) add('mid', 'hygiene', '#hygiene', `Өнөөдөр хэм аваагүй: ${unmeasured.map((p) => p.name).join(', ')}`)
+  const sampled = new Set(s.samples.map((x) => x.orderId))
+  const noSample = s.orders.filter((o) => o.status === 'done' && o.day >= addDays(today, -1) && !sampled.has(o.id))
+  if (n(noSample)) add('high', 'hygiene', '#hygiene-samples', `${n(noSample)} хоолны дээж аваагүй`)
+  const discard = s.samples.filter((x) => !x.discardedDay && x.keepUntil < today)
+  if (n(discard)) add('mid', 'hygiene', '#hygiene-samples', `${n(discard)} дээжийн хугацаа болсон, устгана`)
+  for (const d of dutyStatus(s, today)) {
+    if (d.daysLeft < 0) add('high', 'hygiene', '#hygiene-duties', `${d.duty.name}: ${-d.daysLeft} хоног хоцорсон`)
+    else if (d.duty.everyDays > 7 && d.daysLeft <= 14) add('mid', 'hygiene', '#hygiene-duties', `${d.duty.name}: ${d.daysLeft} хоног үлдсэн`)
+  }
+  for (const d of s.docs) {
+    const left = daysBetween(today, d.to)
+    if (left <= 30) add(left <= 7 ? 'high' : 'mid', 'hygiene', '#hygiene-docs', left < 0 ? `${d.name}: хугацаа ${-left} хоногийн өмнө дууссан` : `${d.name}: ${left} хоногийн дараа дуусна`)
+  }
+  for (const e of s.employees.filter((x) => x.status === 'ACTIVE')) for (const key of Object.keys(certNames) as (keyof Certs)[]) {
+    const to = s.certs[e.id]?.[key]
+    if (!to) continue
+    const left = daysBetween(today, to)
+    if (left <= 30) add(left < 0 ? 'high' : 'mid', 'staff', `#staff-${e.id}`, `${fullName(e)}: ${certNames[key]} ${left < 0 ? 'дууссан' : `${left} хоног үлдсэн`}`)
+  }
+  const drafts = s.recipes.filter((r) => r.status === 'draft')
+  if (n(drafts)) add('mid', 'recipes', '#recipes', `${n(drafts)} карт батлуулахаар хүлээж байна`)
+  const nextWeek = s.menus.find((m) => m.status === 'draft' && m.items.length && addDays(m.weekStart, 6) >= today)
+  if (nextWeek) add('mid', 'menu', `#menu-${nextWeek.weekStart}`, `${nextWeek.weekStart}-нд эхлэх цэс батлагдаагүй`)
+  return out.sort((a, b) => Number(b.level === 'high') - Number(a.level === 'high'))
+}

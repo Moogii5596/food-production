@@ -1,0 +1,215 @@
+import { describe, expect, it } from 'vitest'
+import { baseState } from '../src/data/base'
+import { can, setAccess } from '../src/domain/access'
+import { addDays, weekday } from '../src/domain/dates'
+import * as hygiene from '../src/domain/hygiene'
+import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
+import { assignOrder, finishOrder, startOrder } from '../src/domain/production'
+import { approvePurchase, createPurchase, payPurchase, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
+import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
+import { normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
+import { checkQuestions, checkScore, checkSections } from '../src/domain/selfcheck'
+import { dismissEmployee, recordHours, setShift } from '../src/domain/staffing'
+import { issueToOrder, receiptMove, recordCount, returnFromOrder, stockLine, writeOff } from '../src/domain/stock'
+import type { Answer, AppState, Command, Recipe } from '../src/domain/types'
+
+// 2026-12-21 = Даваа
+const DAY = '2026-12-21'
+const who = { manager: 'demo-2', chef: 'demo-3', lead: 'demo-4', cook: 'demo-6', cook2: 'demo-7', keeper: 'demo-11', hygiene: 'demo-12', accountant: 'demo-13' }
+let n = 0
+const ctx = (userId: string, today = DAY) => ({ userId, today, now: `${today}T04:00:00.000Z`, id: () => `t${++n}` })
+const run = (s: AppState, user: string, ...cs: Command[]) => cs.reduce((x, c) => c(x, ctx(user)), s)
+
+/** Нэг орц, нэг хоол: 100 г бохир мах, 10,000 ₮/кг */
+function small(): AppState {
+  const b = baseState(DAY)
+  const recipe: Recipe = { ...b.recipes[0]!, id: 'TK-001', name: 'Туршилт', serve: 'hot', items: [{ ingredientId: 'a', netQty: 80 }] }
+  const a = { ...b.ingredients[0]!, id: 'a', name: 'Мах', unit: 'г' as const, yieldRate: 0.8, pricePerBase: 10000, supplierId: 'sup-meat', prices: [{ day: DAY, price: 10000 }] }
+  return { ...b, recipes: [recipe], ingredients: [a] }
+}
+const withStock = (s: AppState, qty: number, expiry: string | null = null, cost = 10000): AppState =>
+  ({ ...s, moves: [...s.moves, receiptMove(ctx(who.keeper), 'a', qty, cost, expiry, null)] })
+const planned = (s = small(), portions = 100) =>
+  run(run(s, who.chef, saveMenuItem(DAY, { id: 'm1', day: DAY, meal: 'Өдөр', recipeId: 'TK-001', portions })), who.manager, approveMenu(DAY))
+const finish = { made: 100, served: 90, wasteReason: 'Хүн цөөн ирсэн', serveTemp: 70, tempAction: '' }
+
+it('Даваа гараг 0', () => expect(weekday(DAY)).toBe(0))
+
+describe('карт, цэс', () => {
+  it('батлагдсан карт хэвээр, шинэ хувилбар үүснэ; хуучин даалгаврын норм өөрчлөгдөхгүй', () => {
+    let s = planned()
+    const order = s.orders[0]!
+    expect(order.norm).toEqual([{ ingredientId: 'a', gross: 100, price: 10000 }])
+    s = run(s, who.chef, saveRecipeDraft('TK-001', { ...s.recipes[0]!, items: [{ ingredientId: 'a', netQty: 160 }] }))
+    expect(approvedRecipe(s, 'TK-001')!.version).toBe(1)
+    s = run(s, who.chef, approveRecipe('TK-001'), saveIngredient('a', { ...s.ingredients[0]!, pricePerBase: 20000 }))
+    expect(s.recipes.map((r) => [r.version, r.status])).toEqual([[1, 'archived'], [2, 'approved']])
+    expect(s.recipes[0]!.items[0]!.netQty).toBe(80)
+    expect(s.orders[0]).toEqual(order)
+  })
+  it('батлагдаагүй картыг цэсэнд оруулахгүй; батлагдсан цэсийг засахгүй', () => {
+    const s = small()
+    const draft = { ...s, recipes: [{ ...s.recipes[0]!, status: 'draft' as const }] }
+    const add = saveMenuItem(DAY, { id: 'm', day: DAY, meal: 'Өдөр', recipeId: 'TK-001', portions: 10 })
+    expect(() => run(draft, who.chef, add)).toThrow('батлагдсан карт')
+    expect(() => run(planned(), who.chef, add)).toThrow('Батлагдсан цэс')
+  })
+  it('эрхгүй хүн батлахгүй', () => {
+    const s = run(small(), who.chef, saveMenuItem(DAY, { id: 'm', day: DAY, meal: 'Өдөр', recipeId: 'TK-001', portions: 10 }))
+    expect(() => run(s, who.chef, approveMenu(DAY))).toThrow('эрх алга')
+  })
+  it('цэсийг буцааж нээгээд дахин батлахад даалгавар давхардахгүй; эхэлсэн бол нээхгүй', () => {
+    const s = run(planned(), who.manager, reopenMenu(DAY), approveMenu(DAY))
+    expect(s.orders.map((o) => o.status)).toEqual(['cancelled', 'planned'])
+    const started = run(s, who.lead, assignOrder(s.orders[1]!.id, who.cook), startOrder(s.orders[1]!.id))
+    expect(() => run(started, who.manager, reopenMenu(DAY))).toThrow('эхэлсэн')
+  })
+})
+
+describe('үйлдвэрлэл, агуулах', () => {
+  it('нярав даалгаврыг үзэж орц олгоно, гэхдээ хариуцагч болохгүй', () => {
+    const s = planned()
+    expect(can(s, who.keeper, 'production', 'view')).toBe(true)
+    expect(() => run(s, who.lead, assignOrder(s.orders[0]!.id, who.keeper))).toThrow('эрхгүй')
+  })
+  it('олголт, буцаалт, дуусгалт: тайлан гар тооцоотой таарна', () => {
+    let s = withStock(planned(), 20000)
+    const id = s.orders[0]!.id
+    s = run(s, who.keeper, issueToOrder(id, [{ ingredientId: 'a', qty: 11000 }]))
+    s = run(s, who.lead, assignOrder(id, who.cook))
+    s = run(s, who.cook, startOrder(id), finishOrder(id, finish))
+    s = run(s, who.keeper, returnFromOrder(id, [{ ingredientId: 'a', qty: 500 }]))
+    expect(stockLine(s, 'a').qty).toBe(9500)
+    // Норм 100 × 100 = 10 кг, бодит 11 − 0.5 = 10.5 кг: +5%, +5,000 ₮
+    const r = normVsActual(s, DAY, DAY)
+    expect(r.lines[0]).toMatchObject({ norm: 10000, actual: 10500, diffCost: 5000 })
+    expect(r.lines[0]!.percent).toBeCloseTo(5)
+    expect(r.provisional).toBe(true)
+    // 105,000 ₮ × 1.03 ÷ 90
+    expect(dailyCost(s, DAY, DAY)[0]!.perPortion).toBeCloseTo(108150 / 90)
+    // 10 порц × 1,070 ₮
+    expect(wasteReport(s, DAY, DAY)[0]).toMatchObject({ portions: 10 })
+    expect(wasteReport(s, DAY, DAY)[0]!.cost).toBeCloseTo(10700)
+    s = run(s, who.keeper, recordCount([{ ingredientId: 'a', qty: 9000 }]))
+    expect(stockLine(s, 'a').qty).toBe(9000)
+    expect(normVsActual(s, DAY, DAY).provisional).toBe(false)
+  })
+  it('үлдэгдлээс их, хугацаа дууссан барааг олгохгүй', () => {
+    const s = planned()
+    const id = s.orders[0]!.id
+    const issue = issueToOrder(id, [{ ingredientId: 'a', qty: 6000 }])
+    expect(() => run(withStock(s, 5000), who.keeper, issue)).toThrow('хүрэлцэхгүй')
+    expect(() => run(withStock(s, 9000, addDays(DAY, -1)), who.keeper, issue)).toThrow('хүрэлцэхгүй')
+    expect(stockLine(run(withStock(s, 9000, DAY), who.keeper, issue), 'a').qty).toBe(3000)
+  })
+  it('хугацаа ойрыг түрүүлж; өртөг жигнэсэн дундаж', () => {
+    const s = withStock(withStock(small(), 1000, addDays(DAY, 9), 10000), 3000, addDays(DAY, 2), 20000)
+    expect(stockLine(s, 'a').avgCost).toBe(17500)
+    const after = run(s, who.keeper, writeOff('a', 3000, 'Гэмтсэн'))
+    expect(stockLine(after, 'a').lots).toEqual([{ qty: 1000, expiry: addDays(DAY, 9) }])
+    expect(() => run(s, who.keeper, writeOff('a', 4001, 'Гэмтсэн'))).toThrow('Үлдэгдлээс')
+  })
+  it('тогооч зөвхөн өөрийнхөө даалгаврыг; хэм, хаягдлын шалтгаан заавал', () => {
+    let s = planned()
+    const id = s.orders[0]!.id
+    s = run(s, who.lead, assignOrder(id, who.cook))
+    expect(() => run(s, who.cook2, startOrder(id))).toThrow('өөрт оноосон')
+    s = run(s, who.cook, startOrder(id))
+    expect(() => run(s, who.cook, finishOrder(id, { ...finish, wasteReason: '' }))).toThrow('шалтгаан')
+    expect(() => run(s, who.cook, finishOrder(id, { ...finish, serveTemp: 60 }))).toThrow('Хэм')
+    expect(() => run(s, who.cook, finishOrder(id, { ...finish, served: 101 }))).toThrow('их байж болохгүй')
+    expect(() => run(s, who.cook, finishOrder(id, { ...finish, serveTemp: NaN }))).toThrow('хэмийг')
+  })
+})
+
+describe('худалдан авалт', () => {
+  const input = { supplierId: 'sup-meat', dueDay: DAY, lines: [{ ingredientId: 'a', qty: 5000, price: 12000 }] }
+  const receive = { lines: [{ ingredientId: 'a', received: 5000, expiry: null }], qualityOk: true, note: '' }
+  it('баталсан, хүлээн авсан, төлсөн хүн тусдаа', () => {
+    // Бүх эрхтэй албан тушаал ч гурван алхмыг ганцаараа хийхгүй
+    let s = small()
+    s = { ...s, access: { ...s.access, 'production-manager': s.access['production-manager']!.map(() => 'approve' as const) } }
+    s = run(s, who.manager, createPurchase(input))
+    const id = s.purchases[0]!.id
+    s = run(s, who.manager, approvePurchase(id))
+    expect(() => run(s, who.manager, receivePurchase(id, receive))).toThrow('баталсан хүн')
+    s = run(s, who.keeper, receivePurchase(id, receive))
+    expect(stockLine(s, 'a')).toMatchObject({ qty: 5000, avgCost: 12000 })
+    expect(s.ingredients[0]!.pricePerBase).toBe(12000)
+    expect(() => run(s, who.manager, payPurchase(id))).toThrow('Баталсан')
+    expect(run(s, who.accountant, payPurchase(id)).purchases[0]!.status).toBe('paid')
+  })
+  it('дутуу ирвэл тайлбар заавал', () => {
+    let s = run(small(), who.keeper, createPurchase(input))
+    const id = s.purchases[0]!.id
+    s = run(s, who.manager, approvePurchase(id))
+    expect(() => run(s, who.keeper, receivePurchase(id, { ...receive, lines: [{ ingredientId: 'a', received: 4000, expiry: null }] }))).toThrow('тайлбар')
+  })
+  it('санал = хэрэгцээ + доод − үлдэгдэл − замд', () => {
+    let s = withStock(planned(), 3000)
+    s = { ...s, ingredients: [{ ...s.ingredients[0]!, minStock: 2000 }] }
+    // 10,000 + 2,000 − 3,000 = 9,000
+    expect(purchaseSuggestions(s, DAY, DAY)[0]!.qty).toBe(9000)
+    s = run(s, who.keeper, createPurchase(input))
+    expect(purchaseSuggestions(s, DAY, DAY)[0]!.qty).toBe(4000)
+  })
+})
+
+describe('эрүүл ахуй', () => {
+  it('нормоос гадуур хэмд арга хэмжээ заавал', () => {
+    const s = small()
+    expect(() => run(s, who.lead, hygiene.logTemp('fridge', 8, ''))).toThrow('арга хэмжээ')
+    expect(run(s, who.lead, hygiene.logTemp('fridge', 8, 'Зөөсөн')).tempLogs[0]!.ok).toBe(false)
+    expect(run(s, who.lead, hygiene.logTemp('freezer', -20, '')).tempLogs[0]!.ok).toBe(true)
+  })
+  it('дээжийг хугацаанаас өмнө устгахгүй', () => {
+    let s = planned()
+    const id = s.orders[0]!.id
+    s = run(s, who.lead, assignOrder(id, who.cook), startOrder(id))
+    expect(() => run(s, who.lead, hygiene.takeSample(id, 100))).toThrow('150')
+    s = run(s, who.lead, hygiene.takeSample(id, 150))
+    const drop = hygiene.discardSample(s.samples[0]!.id)
+    expect(() => drop(s, ctx(who.lead, addDays(DAY, 3)))).toThrow('хадгална')
+    expect(drop(s, ctx(who.lead, addDays(DAY, 4))).samples[0]!.discardedDay).toBe(addDays(DAY, 4))
+  })
+  it('үүрэг: баримтгүй бол болохгүй, дараагийн огноо давтамжаар', () => {
+    const s = small()
+    expect(() => run(s, who.lead, hygiene.completeDuty('pest', ''))).toThrow('баримт')
+    const after = hygiene.dutyStatus(run(s, who.lead, hygiene.completeDuty('pest', 'Акт 1')), DAY).find((d) => d.duty.id === 'pest')!
+    expect(after.next).toBe(addDays(DAY, 91))
+  })
+  it('50 асуулт: оноо 186 + 96 + 78 = 360, эрсдэлийн зааг', () => {
+    expect(checkSections.map((x) => checkQuestions.filter((q) => q.no >= x.from && q.no <= x.to).reduce((k, q) => k + q.points, 0))).toEqual([186, 96, 78])
+    const all = (a: Answer) => Object.fromEntries(checkQuestions.map((q) => [q.no, a])) as Record<number, Answer>
+    expect(checkScore(all('yes'))).toMatchObject({ percent: 0, level: 'Бага эрсдэлтэй', complete: true })
+    expect(checkScore(all('no')).level).toBe('Их эрсдэлтэй')
+    expect(checkScore({ ...all('na'), 1: 'no', 2: 'yes', 3: 'yes' }).level).toBe('Дунд эрсдэлтэй')
+    expect(checkScore({}).complete).toBe(false)
+  })
+})
+
+describe('ээлж, эрх', () => {
+  it('12 цаг амраахгүй ээлж, 56-аас их цагийг хориглоно', () => {
+    const s = run(small(), who.manager, setShift(who.cook, DAY, 'evening'))
+    // 21:00 → 06:00 = 9 цаг
+    expect(() => run(s, who.manager, setShift(who.cook, addDays(DAY, 1), 'morning'))).toThrow('12 цаг')
+    // 20:00 → 07:00 = 11 цаг
+    expect(() => run(small(), who.manager, setShift(who.cook, DAY, 'long'), setShift(who.cook, addDays(DAY, 1), 'long'))).toThrow('12 цаг')
+    const week = Array.from({ length: 7 }, (_, i) => setShift(who.cook, addDays(DAY, i), 'morning'))
+    expect(run(small(), who.manager, ...week).shifts).toHaveLength(7)
+    expect(() => run(small(), who.manager, ...week.slice(0, 6), setShift(who.cook, addDays(DAY, 6), 'long'))).toThrow('60 цаг')
+  })
+  it('бүртгэсэн цагтай ээлжийг өөрчлөхгүй; гарсан хүний эхлээгүй ажил чөлөөлөгдөнө', () => {
+    let s = run(planned(), who.manager, setShift(who.cook, DAY, 'morning'), setShift(who.cook, addDays(DAY, 1), 'morning'))
+    s = run(s, who.manager, recordHours(s.shifts[0]!.id, 8))
+    expect(() => run(s, who.manager, setShift(who.cook, DAY, null))).toThrow('бүртгэсэн')
+    s = run(s, who.lead, assignOrder(s.orders[0]!.id, who.cook))
+    s = run(s, who.manager, dismissEmployee(who.cook, { date: DAY, reason: 'RESIGNED', note: '' }))
+    expect(s.orders[0]!.assigneeId).toBeNull()
+    expect(s.shifts).toHaveLength(1)
+  })
+  it('өөрийгөө гаргахгүй, өөрийн эрхийг өсгөхгүй', () => {
+    expect(() => run(small(), who.manager, dismissEmployee(who.manager, { date: DAY, reason: 'RESIGNED', note: '' }))).toThrow('Өөрийгөө')
+    expect(() => run(small(), who.manager, setAccess('production-manager', 'payment', 'approve'))).toThrow('Өөрийн')
+  })
+})
