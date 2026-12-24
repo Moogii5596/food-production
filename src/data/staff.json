@@ -1,0 +1,241 @@
+{
+ "positions": [
+  {
+   "id": "director",
+   "name": "Захирал",
+   "isActive": true
+  },
+  {
+   "id": "production-manager",
+   "name": "Үйлдвэрлэлийн менежер",
+   "isActive": true
+  },
+  {
+   "id": "head-chef",
+   "name": "Ахлах тогооч, технологич",
+   "isActive": true
+  },
+  {
+   "id": "shift-lead",
+   "name": "Ээлжийн ахлах",
+   "isActive": true
+  },
+  {
+   "id": "cook",
+   "name": "Тогооч",
+   "isActive": true
+  },
+  {
+   "id": "storekeeper",
+   "name": "Нярав",
+   "isActive": true
+  },
+  {
+   "id": "hygiene-officer",
+   "name": "Эрүүл ахуйч",
+   "isActive": true
+  },
+  {
+   "id": "accountant",
+   "name": "Нягтлан",
+   "isActive": true
+  }
+ ],
+ "employees": [
+  {
+   "id": "demo-1",
+   "employeeCode": "Z0001",
+   "lastName": "Жишээ",
+   "firstName": "Захирал",
+   "positionId": "director",
+   "phone": "00000001",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-2",
+   "employeeCode": "Z0002",
+   "lastName": "Жишээ",
+   "firstName": "Үйлдвэрлэлийн менежер",
+   "positionId": "production-manager",
+   "phone": "00000002",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-3",
+   "employeeCode": "Z0003",
+   "lastName": "Жишээ",
+   "firstName": "Ахлах тогооч",
+   "positionId": "head-chef",
+   "phone": "00000003",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-4",
+   "employeeCode": "Z0004",
+   "lastName": "Жишээ",
+   "firstName": "Ээлжийн ахлах 1",
+   "positionId": "shift-lead",
+   "phone": "00000004",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-5",
+   "employeeCode": "Z0005",
+   "lastName": "Жишээ",
+   "firstName": "Ээлжийн ахлах 2",
+   "positionId": "shift-lead",
+   "phone": "00000005",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-6",
+   "employeeCode": "Z0006",
+   "lastName": "Жишээ",
+   "firstName": "Тогооч 1",
+   "positionId": "cook",
+   "phone": "00000006",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-7",
+   "employeeCode": "Z0007",
+   "lastName": "Жишээ",
+   "firstName": "Тогооч 2",
+   "positionId": "cook",
+   "phone": "00000007",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-8",
+   "employeeCode": "Z0008",
+   "lastName": "Жишээ",
+   "firstName": "Тогооч 3",
+   "positionId": "cook",
+   "phone": "00000008",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-9",
+   "employeeCode": "Z0009",
+   "lastName": "Жишээ",
+   "firstName": "Тогооч 4",
+   "positionId": "cook",
+   "phone": "00000009",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-10",
+   "employeeCode": "Z0010",
+   "lastName": "Жишээ",
+   "firstName": "Тогооч 5",
+   "positionId": "cook",
+   "phone": "00000010",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-11",
+   "employeeCode": "Z0011",
+   "lastName": "Жишээ",
+   "firstName": "Нярав",
+   "positionId": "storekeeper",
+   "phone": "00000011",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-12",
+   "employeeCode": "Z0012",
+   "lastName": "Жишээ",
+   "firstName": "Эрүүл ахуйч",
+   "positionId": "hygiene-officer",
+   "phone": "00000012",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  },
+  {
+   "id": "demo-13",
+   "employeeCode": "Z0013",
+   "lastName": "Жишээ",
+   "firstName": "Нягтлан",
+   "positionId": "accountant",
+   "phone": "00000013",
+   "extraPhones": [],
+   "email": null,
+   "status": "ACTIVE",
+   "terminatedAt": null,
+   "terminationReason": null,
+   "terminationNote": null,
+   "rehiredFromId": null
+  }
+ ]
+}

@@ -52,3 +52,25 @@ button { font: inherit; padding: 8px 12px; border: 1px solid #aab4ba; border-rad
   .meal > span { padding-top: 0; }
   .dish { grid-template-columns: 1fr 78px auto; }
 }
+
+/* Ажилтан */
+.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.danger { color: #a32020; border-color: #a32020; }
+.tabs { display: flex; gap: 18px; margin-bottom: 14px; }
+.tabs a[aria-current] { font-weight: 700; text-decoration: none; }
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.panel { background: #fff; border: 1px solid #d5dbdf; border-radius: 6px; padding: 16px; margin: 14px 0; }
+.panel h2 { font-size: 19px; margin: 0 0 12px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; margin-bottom: 14px; }
+.fields input, .fields select { width: 100%; }
+.tag { font-size: 14px; padding: 2px 8px; border-radius: 4px; background: #e6eaec; white-space: nowrap; }
+.tag.ACTIVE { background: #e3f3ec; color: #0a5a41; }
+.tag.TERMINATED { background: #f8e4e4; color: #8a1c1c; }
+.info { display: grid; grid-template-columns: 150px 1fr; gap: 8px; margin: 0; }
+.info dt { color: #55616a; }
+.info dd { margin: 0; overflow-wrap: anywhere; }
+.matrix td, .matrix th { text-align: center; }
+.matrix td:first-child, .matrix th:first-child { text-align: left; }
+.matrix .approve { font-weight: 700; color: var(--brand); }
+.filters { flex-wrap: wrap; }
+.filters input { flex: 1 1 200px; }
