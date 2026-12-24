@@ -16,13 +16,16 @@ export const signIn = () => auth.signInWithOAuth({
   provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: 'email', queryParams: { prompt: 'select_account' } },
 })
 
+// Функцийг баазтай нэг бүсэд ажиллуулна: өөр тивд ажиллавал хүсэлт бүр ~1 секунд удааширна
+const endpoint = `${url}/functions/v1/food_production_api${env.VITE_SUPABASE_REGION ? `?forceFunctionRegion=${env.VITE_SUPABASE_REGION}` : ''}`
+
 export class ApiError extends Error { constructor(readonly code: string, message: string) { super(message) } }
 export async function api<T>(body: object): Promise<T> {
   const { data } = await auth.getSession()
   if (!data.session) throw new ApiError('signed_out', 'Дахин нэвтэрнэ үү')
   let r: Response
   try {
-    r = await fetch(`${url}/functions/v1/food_production_api`, {
+    r = await fetch(endpoint, {
       method: 'POST', headers: { authorization: `Bearer ${data.session.access_token}`, apikey: key, 'content-type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
     })
