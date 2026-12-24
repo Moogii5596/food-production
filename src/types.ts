@@ -25,3 +25,15 @@ export interface Recipe {
   status: 'draft' | 'approved'
   items: RecipeItem[]
 }
+
+export const meals = ['Өглөө', 'Өдөр', 'Орой'] as const
+export type Meal = (typeof meals)[number]
+
+export interface MenuPlanItem {
+  id: string
+  /** 0 = Даваа, 6 = Ням */
+  day: number
+  meal: Meal
+  recipeId: string
+  portions: number
+}

@@ -1,0 +1,100 @@
+[
+ {
+  "id": "demo-0-0",
+  "day": 0,
+  "meal": "Өдөр",
+  "recipeId": "TK-010",
+  "portions": 200
+ },
+ {
+  "id": "demo-0-1",
+  "day": 0,
+  "meal": "Орой",
+  "recipeId": "TK-023",
+  "portions": 200
+ },
+ {
+  "id": "demo-1-0",
+  "day": 1,
+  "meal": "Өдөр",
+  "recipeId": "TK-001",
+  "portions": 200
+ },
+ {
+  "id": "demo-1-1",
+  "day": 1,
+  "meal": "Орой",
+  "recipeId": "TK-025",
+  "portions": 200
+ },
+ {
+  "id": "demo-2-0",
+  "day": 2,
+  "meal": "Өдөр",
+  "recipeId": "TK-029",
+  "portions": 200
+ },
+ {
+  "id": "demo-2-1",
+  "day": 2,
+  "meal": "Орой",
+  "recipeId": "TK-024",
+  "portions": 200
+ },
+ {
+  "id": "demo-3-0",
+  "day": 3,
+  "meal": "Өдөр",
+  "recipeId": "TK-012",
+  "portions": 200
+ },
+ {
+  "id": "demo-3-1",
+  "day": 3,
+  "meal": "Орой",
+  "recipeId": "TK-023",
+  "portions": 200
+ },
+ {
+  "id": "demo-4-0",
+  "day": 4,
+  "meal": "Өдөр",
+  "recipeId": "TK-019",
+  "portions": 200
+ },
+ {
+  "id": "demo-4-1",
+  "day": 4,
+  "meal": "Орой",
+  "recipeId": "TK-025",
+  "portions": 200
+ },
+ {
+  "id": "demo-5-0",
+  "day": 5,
+  "meal": "Өдөр",
+  "recipeId": "TK-016",
+  "portions": 200
+ },
+ {
+  "id": "demo-5-1",
+  "day": 5,
+  "meal": "Орой",
+  "recipeId": "TK-024",
+  "portions": 200
+ },
+ {
+  "id": "demo-6-0",
+  "day": 6,
+  "meal": "Өдөр",
+  "recipeId": "TK-031",
+  "portions": 200
+ },
+ {
+  "id": "demo-6-1",
+  "day": 6,
+  "meal": "Орой",
+  "recipeId": "TK-023",
+  "portions": 200
+ }
+]
