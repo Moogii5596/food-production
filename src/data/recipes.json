@@ -1,0 +1,1844 @@
+[
+ {
+  "id": "TK-001",
+  "name": "Цуйван, үхрийн",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 90
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   }
+  ]
+ },
+ {
+  "id": "TK-002",
+  "name": "Цуйван, хонины",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 90
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   }
+  ]
+ },
+ {
+  "id": "TK-003",
+  "name": "Цуйван, тахианы",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-007",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   }
+  ]
+ },
+ {
+  "id": "TK-004",
+  "name": "Бууз, 6 ш, хонь үхэр",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 75
+   },
+   {
+    "ingredientId": "ing-001",
+    "netQty": 75
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 3
+   }
+  ]
+ },
+ {
+  "id": "TK-005",
+  "name": "Хуушуур, 4 ш",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-001",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 120
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 3
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 40
+   }
+  ]
+ },
+ {
+  "id": "TK-006",
+  "name": "Пирожки махтай, 3 ш",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 120
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 30
+   }
+  ]
+ },
+ {
+  "id": "TK-007",
+  "name": "Банштай цай",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 60
+   },
+   {
+    "ingredientId": "ing-001",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-011",
+    "netQty": 150
+   }
+  ]
+ },
+ {
+  "id": "TK-008",
+  "name": "Банштай шөл",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 60
+   },
+   {
+    "ingredientId": "ing-001",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 40
+   }
+  ]
+ },
+ {
+  "id": "TK-009",
+  "name": "Хавчуургатай бин, махтай",
+  "category": "Гурилан",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 15
+   }
+  ]
+ },
+ {
+  "id": "TK-010",
+  "name": "Гуляш, нухаш, будаатай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-041",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 6
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-011",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-012",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 60
+   }
+  ]
+ },
+ {
+  "id": "TK-011",
+  "name": "Бифштекс, өндөгтэй, будаатай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 120
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-020",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 1
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   }
+  ]
+ },
+ {
+  "id": "TK-012",
+  "name": "Котлет, нухаштай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-005",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-020",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 0.2
+   },
+   {
+    "ingredientId": "ing-018",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 160
+   },
+   {
+    "ingredientId": "ing-011",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-012",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-029",
+    "netQty": 30
+   }
+  ]
+ },
+ {
+  "id": "TK-013",
+  "name": "Тефтели, будаатай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-041",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   }
+  ]
+ },
+ {
+  "id": "TK-014",
+  "name": "Ногоотой хуурга, будаатай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 85
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   }
+  ]
+ },
+ {
+  "id": "TK-015",
+  "name": "Төмстэй хуурга, будаатай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 120
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   }
+  ]
+ },
+ {
+  "id": "TK-016",
+  "name": "Будаатай хуурга",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 0.5
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 18
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 8
+   }
+  ]
+ },
+ {
+  "id": "TK-017",
+  "name": "Бефстроганов, нухаштай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-031",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-013",
+    "netQty": 35
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 160
+   },
+   {
+    "ingredientId": "ing-011",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-012",
+    "netQty": 5
+   }
+  ]
+ },
+ {
+  "id": "TK-018",
+  "name": "Азу, будаатай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-029",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-041",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 60
+   }
+  ]
+ },
+ {
+  "id": "TK-019",
+  "name": "Плов, хонины",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 35
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 3
+   }
+  ]
+ },
+ {
+  "id": "TK-020",
+  "name": "Чанасан мах, хонины ястай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-004",
+    "netQty": 350
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 100
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 15
+   }
+  ]
+ },
+ {
+  "id": "TK-021",
+  "name": "Гахайн шницель, будаатай",
+  "category": "Үндсэн",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-005",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 0.3
+   },
+   {
+    "ingredientId": "ing-018",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-042",
+    "netQty": 10
+   }
+  ]
+ },
+ {
+  "id": "TK-022",
+  "name": "Үхрийн хар шөл",
+  "category": "Шөл",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-002",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-025",
+    "netQty": 30
+   }
+  ]
+ },
+ {
+  "id": "TK-023",
+  "name": "Гурилтай шөл",
+  "category": "Шөл",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-003",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 40
+   }
+  ]
+ },
+ {
+  "id": "TK-024",
+  "name": "Ногоотой шөл",
+  "category": "Шөл",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 5
+   }
+  ]
+ },
+ {
+  "id": "TK-025",
+  "name": "Борш",
+  "category": "Шөл",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-025",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-041",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-013",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 8
+   }
+  ]
+ },
+ {
+  "id": "TK-026",
+  "name": "Тахианы гоймонтой шөл",
+  "category": "Шөл",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-007",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 60
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-030",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-051",
+    "netQty": 4
+   }
+  ]
+ },
+ {
+  "id": "TK-027",
+  "name": "Кимчи жигэ, будаатай",
+  "category": "Шөл",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-005",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-046",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-045",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-030",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-039",
+    "netQty": 4
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   }
+  ]
+ },
+ {
+  "id": "TK-028",
+  "name": "Үдэн шөл",
+  "category": "Шөл",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-054",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-032",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-030",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-051",
+    "netQty": 3
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 1
+   }
+  ]
+ },
+ {
+  "id": "TK-029",
+  "name": "Шарсан гуя, будаатай",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-009",
+    "netQty": 230
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   },
+   {
+    "ingredientId": "ing-042",
+    "netQty": 8
+   }
+  ]
+ },
+ {
+  "id": "TK-030",
+  "name": "Тахианы шницель, будаатай",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-008",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-015",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 0.3
+   },
+   {
+    "ingredientId": "ing-018",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-042",
+    "netQty": 10
+   }
+  ]
+ },
+ {
+  "id": "TK-031",
+  "name": "Терияки тахиа, будаатай",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-007",
+    "netQty": 140
+   },
+   {
+    "ingredientId": "ing-044",
+    "netQty": 35
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 90
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-030",
+    "netQty": 5
+   }
+  ]
+ },
+ {
+  "id": "TK-032",
+  "name": "Карри тахиа, будаатай",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-007",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-047",
+    "netQty": 22
+   },
+   {
+    "ingredientId": "ing-021",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 35
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 90
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 8
+   }
+  ]
+ },
+ {
+  "id": "TK-033",
+  "name": "Чинжүүтэй тахиа, будаатай",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-008",
+    "netQty": 120
+   },
+   {
+    "ingredientId": "ing-027",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-049",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-019",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 85
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 3
+   }
+  ]
+ },
+ {
+  "id": "TK-034",
+  "name": "Тахиа, мөөг, кремтэй",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-008",
+    "netQty": 120
+   },
+   {
+    "ingredientId": "ing-031",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-014",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-012",
+    "netQty": 5
+   }
+  ]
+ },
+ {
+  "id": "TK-035",
+  "name": "Тахиатай салат",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-008",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-034",
+    "netQty": 70
+   },
+   {
+    "ingredientId": "ing-028",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-029",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-042",
+    "netQty": 20
+   }
+  ]
+ },
+ {
+  "id": "TK-036",
+  "name": "Чихэрлэг исгэлэн тахиа",
+  "category": "Тахиа",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-007",
+    "netQty": 130
+   },
+   {
+    "ingredientId": "ing-019",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-027",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-043",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-050",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-052",
+    "netQty": 10
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 85
+   }
+  ]
+ },
+ {
+  "id": "TK-037",
+  "name": "Жэюүг, будаатай",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-006",
+    "netQty": 140
+   },
+   {
+    "ingredientId": "ing-045",
+    "netQty": 18
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 35
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-050",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-039",
+    "netQty": 3
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 90
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 3
+   }
+  ]
+ },
+ {
+  "id": "TK-038",
+  "name": "Булгоги, будаатай",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-048",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 35
+   },
+   {
+    "ingredientId": "ing-031",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-039",
+    "netQty": 3
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 90
+   }
+  ]
+ },
+ {
+  "id": "TK-039",
+  "name": "Бибимбаб",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 60
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 1
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-029",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-031",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-033",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-045",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-039",
+    "netQty": 6
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 8
+   }
+  ]
+ },
+ {
+  "id": "TK-040",
+  "name": "Кимчитэй хуурсан будаа",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-005",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-046",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 1
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-045",
+    "netQty": 6
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-039",
+    "netQty": 3
+   }
+  ]
+ },
+ {
+  "id": "TK-041",
+  "name": "Гюдон",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-001",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 50
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 18
+   },
+   {
+    "ingredientId": "ing-050",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-016",
+    "netQty": 105
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 1
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-036",
+    "netQty": 2
+   }
+  ]
+ },
+ {
+  "id": "TK-042",
+  "name": "Удон, тахиатай хуурсан",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-017",
+    "netQty": 200
+   },
+   {
+    "ingredientId": "ing-007",
+    "netQty": 90
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-049",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-030",
+    "netQty": 5
+   }
+  ]
+ },
+ {
+  "id": "TK-043",
+  "name": "Удон, үхрийн махтай",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-017",
+    "netQty": 200
+   },
+   {
+    "ingredientId": "ing-001",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-024",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-023",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-026",
+    "netQty": 15
+   },
+   {
+    "ingredientId": "ing-040",
+    "netQty": 12
+   },
+   {
+    "ingredientId": "ing-049",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 12
+   }
+  ]
+ },
+ {
+  "id": "TK-044",
+  "name": "Кимбаб",
+  "category": "Ази",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-016",
+    "netQty": 90
+   },
+   {
+    "ingredientId": "ing-053",
+    "netQty": 1
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 0.7
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-029",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-054",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-039",
+    "netQty": 4
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 4
+   }
+  ]
+ },
+ {
+  "id": "TK-045",
+  "name": "Нийслэл салат",
+  "category": "Салат, дагалдах",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-021",
+    "netQty": 80
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 30
+   },
+   {
+    "ingredientId": "ing-010",
+    "netQty": 0.5
+   },
+   {
+    "ingredientId": "ing-005",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-029",
+    "netQty": 35
+   },
+   {
+    "ingredientId": "ing-042",
+    "netQty": 30
+   }
+  ]
+ },
+ {
+  "id": "TK-046",
+  "name": "Байцааны салат",
+  "category": "Салат, дагалдах",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-024",
+    "netQty": 110
+   },
+   {
+    "ingredientId": "ing-022",
+    "netQty": 25
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 8
+   },
+   {
+    "ingredientId": "ing-052",
+    "netQty": 5
+   },
+   {
+    "ingredientId": "ing-050",
+    "netQty": 3
+   }
+  ]
+ },
+ {
+  "id": "TK-047",
+  "name": "Луувангийн салат",
+  "category": "Салат, дагалдах",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-022",
+    "netQty": 120
+   },
+   {
+    "ingredientId": "ing-035",
+    "netQty": 2
+   },
+   {
+    "ingredientId": "ing-042",
+    "netQty": 18
+   }
+  ]
+ },
+ {
+  "id": "TK-048",
+  "name": "Төмсний нухаш, дагалдах",
+  "category": "Салат, дагалдах",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-021",
+    "netQty": 200
+   },
+   {
+    "ingredientId": "ing-011",
+    "netQty": 40
+   },
+   {
+    "ingredientId": "ing-012",
+    "netQty": 8
+   }
+  ]
+ },
+ {
+  "id": "TK-049",
+  "name": "Цагаан будаа, дагалдах",
+  "category": "Салат, дагалдах",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-016",
+    "netQty": 90
+   }
+  ]
+ },
+ {
+  "id": "TK-050",
+  "name": "Шарсан төмс, дагалдах",
+  "category": "Салат, дагалдах",
+  "version": 1,
+  "status": "draft",
+  "items": [
+   {
+    "ingredientId": "ing-037",
+    "netQty": 160
+   },
+   {
+    "ingredientId": "ing-038",
+    "netQty": 20
+   },
+   {
+    "ingredientId": "ing-043",
+    "netQty": 15
+   }
+  ]
+ }
+]

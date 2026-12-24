@@ -1,0 +1,434 @@
+[
+ {
+  "id": "ing-001",
+  "name": "Үхрийн мах, цул",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 35400
+ },
+ {
+  "id": "ing-002",
+  "name": "Үхрийн мах, ястай",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 31400
+ },
+ {
+  "id": "ing-003",
+  "name": "Хонины мах, цул",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 26700
+ },
+ {
+  "id": "ing-004",
+  "name": "Хонины мах, ястай",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 25700
+ },
+ {
+  "id": "ing-005",
+  "name": "Гахайн нуруу",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 17000
+ },
+ {
+  "id": "ing-006",
+  "name": "Жэюүг мах (цорой, гуя)",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 19800
+ },
+ {
+  "id": "ing-007",
+  "name": "Тахианы гуяны цул",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 8700
+ },
+ {
+  "id": "ing-008",
+  "name": "Тахианы цээж",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 7900
+ },
+ {
+  "id": "ing-009",
+  "name": "Тахианы бүтэн гуя, ястай",
+  "group": "Мах",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 7900
+ },
+ {
+  "id": "ing-010",
+  "name": "Өндөг",
+  "group": "Өндөг, сүү",
+  "unit": "ш",
+  "yieldRate": 1,
+  "pricePerBase": 500
+ },
+ {
+  "id": "ing-011",
+  "name": "Сүү",
+  "group": "Өндөг, сүү",
+  "unit": "мл",
+  "yieldRate": 1,
+  "pricePerBase": 5400
+ },
+ {
+  "id": "ing-012",
+  "name": "Цөцгийн тос",
+  "group": "Өндөг, сүү",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 53200
+ },
+ {
+  "id": "ing-013",
+  "name": "Зөөхий",
+  "group": "Өндөг, сүү",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 22200
+ },
+ {
+  "id": "ing-014",
+  "name": "Чанах крем",
+  "group": "Өндөг, сүү",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 20900
+ },
+ {
+  "id": "ing-015",
+  "name": "Гурил, 1-р зэрэг",
+  "group": "Гурил, будаа",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 2400
+ },
+ {
+  "id": "ing-016",
+  "name": "Цагаан будаа",
+  "group": "Гурил, будаа",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 3800
+ },
+ {
+  "id": "ing-017",
+  "name": "Удон гоймон",
+  "group": "Гурил, будаа",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 7600
+ },
+ {
+  "id": "ing-018",
+  "name": "Талхны үйрмэг (панко)",
+  "group": "Гурил, будаа",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 6000
+ },
+ {
+  "id": "ing-019",
+  "name": "Төмсний цардуул",
+  "group": "Гурил, будаа",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 7400
+ },
+ {
+  "id": "ing-020",
+  "name": "Талх",
+  "group": "Гурил, будаа",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 5600
+ },
+ {
+  "id": "ing-021",
+  "name": "Төмс",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.8,
+  "pricePerBase": 2600
+ },
+ {
+  "id": "ing-022",
+  "name": "Лууван",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.8,
+  "pricePerBase": 3400
+ },
+ {
+  "id": "ing-023",
+  "name": "Сонгино",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.85,
+  "pricePerBase": 3800
+ },
+ {
+  "id": "ing-024",
+  "name": "Байцаа",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.85,
+  "pricePerBase": 3000
+ },
+ {
+  "id": "ing-025",
+  "name": "Хүрэн манжин",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.85,
+  "pricePerBase": 3600
+ },
+ {
+  "id": "ing-026",
+  "name": "Чинжүү, улаан",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.8,
+  "pricePerBase": 6700
+ },
+ {
+  "id": "ing-027",
+  "name": "Чинжүү, ногоон",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.8,
+  "pricePerBase": 5500
+ },
+ {
+  "id": "ing-028",
+  "name": "Помидор",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 5000
+ },
+ {
+  "id": "ing-029",
+  "name": "Өргөст хэмх",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 4500
+ },
+ {
+  "id": "ing-030",
+  "name": "Ногоон сонгино",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.85,
+  "pricePerBase": 6500
+ },
+ {
+  "id": "ing-031",
+  "name": "Мөөг",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.95,
+  "pricePerBase": 9200
+ },
+ {
+  "id": "ing-032",
+  "name": "Цагаан лууван",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.85,
+  "pricePerBase": 2500
+ },
+ {
+  "id": "ing-033",
+  "name": "Ногоон хулуу",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.9,
+  "pricePerBase": 6000
+ },
+ {
+  "id": "ing-034",
+  "name": "Цоо байцаа",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.85,
+  "pricePerBase": 3100
+ },
+ {
+  "id": "ing-035",
+  "name": "Сармис",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.85,
+  "pricePerBase": 62300
+ },
+ {
+  "id": "ing-036",
+  "name": "Цагаан гаа",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 0.8,
+  "pricePerBase": 5100
+ },
+ {
+  "id": "ing-037",
+  "name": "Хөлдүү шарсан төмс",
+  "group": "Ногоо",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 6300
+ },
+ {
+  "id": "ing-038",
+  "name": "Ургамлын тос",
+  "group": "Тос, амтлагч",
+  "unit": "мл",
+  "yieldRate": 1,
+  "pricePerBase": 7600
+ },
+ {
+  "id": "ing-039",
+  "name": "Гүнжидийн амттай тос",
+  "group": "Тос, амтлагч",
+  "unit": "мл",
+  "yieldRate": 1,
+  "pricePerBase": 10000
+ },
+ {
+  "id": "ing-040",
+  "name": "Соус жан (шингэн)",
+  "group": "Тос, амтлагч",
+  "unit": "мл",
+  "yieldRate": 1,
+  "pricePerBase": 6300
+ },
+ {
+  "id": "ing-041",
+  "name": "Томат паста соус",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 5700
+ },
+ {
+  "id": "ing-042",
+  "name": "Майонез",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 8500
+ },
+ {
+  "id": "ing-043",
+  "name": "Кетчуп",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 14000
+ },
+ {
+  "id": "ing-044",
+  "name": "Терияки соус",
+  "group": "Тос, амтлагч",
+  "unit": "мл",
+  "yieldRate": 1,
+  "pricePerBase": 22400
+ },
+ {
+  "id": "ing-045",
+  "name": "Гүчүжан",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 5000
+ },
+ {
+  "id": "ing-046",
+  "name": "Кимчи",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 6000
+ },
+ {
+  "id": "ing-047",
+  "name": "Карри",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 33600
+ },
+ {
+  "id": "ing-048",
+  "name": "Булгоги соус",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 25000
+ },
+ {
+  "id": "ing-049",
+  "name": "Хясаан соус",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 5000
+ },
+ {
+  "id": "ing-050",
+  "name": "Элсэн чихэр",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 4900
+ },
+ {
+  "id": "ing-051",
+  "name": "Тахианы шөлний амтлагч",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 24200
+ },
+ {
+  "id": "ing-052",
+  "name": "Цуу",
+  "group": "Тос, амтлагч",
+  "unit": "мл",
+  "yieldRate": 1,
+  "pricePerBase": 6400
+ },
+ {
+  "id": "ing-053",
+  "name": "Кимбабны замаг",
+  "group": "Тос, амтлагч",
+  "unit": "ш",
+  "yieldRate": 1,
+  "pricePerBase": 370
+ },
+ {
+  "id": "ing-054",
+  "name": "Үдэн",
+  "group": "Тос, амтлагч",
+  "unit": "г",
+  "yieldRate": 1,
+  "pricePerBase": 13000
+ }
+]
