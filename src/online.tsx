@@ -4,18 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { can } from './domain/access'
 import { todayUb } from './domain/dates'
 import type { AppState } from './domain/types'
-import { Context, type Online, type Store } from './store'
+import { Context, type Store } from './store'
 import { applyChanges, type Changes } from './sync'
 
 const env = import.meta.env as Record<string, string | undefined>
 const url = env.VITE_SUPABASE_URL ?? '', key = env.VITE_SUPABASE_PUBLISHABLE_KEY ?? ''
-export const auth = createClient(url || 'http://localhost', key || 'x').auth
+// Код хаягийн `#` хэсэгт биш, `?code=`-оор ирнэ: `#` нь цэсний хаяг
+export const auth = createClient(url || 'http://localhost', key || 'x', { auth: { flowType: 'pkce' } }).auth
 
-/** Ажилтан кодоор, эзэмшигч имэйлээр нэвтэрнэ */
-export const emailOf = (name: string) => {
-  const n = name.trim().toLowerCase()
-  return n.includes('@') ? n : `${n}@${env.VITE_SITE ?? 'camp'}.food-production.invalid`
-}
+export const signIn = () => auth.signInWithOAuth({
+  provider: 'google', options: { redirectTo: location.origin + location.pathname, scopes: 'email', queryParams: { prompt: 'select_account' } },
+})
 
 export class ApiError extends Error { constructor(readonly code: string, message: string) { super(message) } }
 export async function api<T>(body: object): Promise<T> {
@@ -33,10 +32,10 @@ export async function api<T>(body: object): Promise<T> {
   return answer
 }
 
-export interface Loaded { version: number; employeeId: string; state: AppState; logins: Online['logins'] }
+export interface Loaded { version: number; employeeId: string; state: AppState }
 const pollMs = 20000
 
-/** `onBlocked`: эрх нь хаагдсан, дахин нэвтрэх, нууц үг солих шаардлагатай */
+/** `onBlocked`: эрх нь хаагдсан, эсвэл дахин нэвтрэх шаардлагатай */
 export function OnlineProvider({ first, onBlocked, children }: { first: Loaded; onBlocked: (e: ApiError) => void; children: ReactNode }) {
   const [data, setData] = useState(first)
   const [today, setToday] = useState(() => todayUb())
@@ -55,7 +54,7 @@ export function OnlineProvider({ first, onBlocked, children }: { first: Loaded; 
   }, [])
   const problem = useCallback((e: unknown): string => {
     if (!(e instanceof ApiError)) throw e
-    if (['signed_out', 'no_login', 'inactive', 'must_change'].includes(e.code)) onBlocked(e)
+    if (['signed_out', 'no_login'].includes(e.code)) onBlocked(e)
     return e.message
   }, [onBlocked])
   const refresh = useCallback(async () => {
@@ -100,21 +99,9 @@ export function OnlineProvider({ first, onBlocked, children }: { first: Loaded; 
       return job
     },
     online: {
-      logins: data.logins, notice,
-      createLogin: (employeeId) => inOrder(async () => {
-        try { return await api<{ username: string; password: string }>({ action: 'create_login', employeeId }) } finally { await refresh() }
-      }),
-      setPassword: changePassword,
+      notice,
       signOut: () => { void auth.signOut({ scope: 'local' }) },
     },
   }), [data, today, notice, inOrder, put, refresh, problem])
   return <Context.Provider value={value}>{pending > 0 && <div className="saving" role="status">Хадгалж байна…</div>}{children}</Context.Provider>
-}
-
-/** Нууц үг солиход бусад төхөөрөмж гарна. Энд шинэ нууц үгээр үргэлжлүүлнэ. */
-export async function changePassword(password: string) {
-  const email = (await auth.getSession()).data.session?.user.email
-  await api({ action: 'set_password', password })
-  const { error } = await auth.signInWithPassword({ email: email!, password })
-  if (error) throw new ApiError('signed_out', 'Нууц үг солигдлоо. Шинэ нууц үгээр нэвтэрнэ үү.')
 }

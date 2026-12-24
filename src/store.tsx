@@ -22,9 +22,6 @@ function load(today: Day): AppState {
 const loadUser = () => { try { return localStorage.getItem(userKey) } catch { return null } }
 
 export interface Online {
-  logins: { employeeId: string; username: string }[]
-  createLogin: (employeeId: string) => Promise<{ username: string; password: string }>
-  setPassword: (password: string) => Promise<void>
   signOut: () => void
   /** Холболтын анхааруулга */
   notice: string | null

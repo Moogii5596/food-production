@@ -8,7 +8,7 @@ import { certNames, noCerts, weekHours } from '../domain/staffing'
 import { lifecycleActions, terminationReasons, type TerminationForm, type TerminationReason } from '../domain/termination'
 import { shiftKinds, type Certs, type Shift, type ShiftKind } from '../domain/types'
 import { useRun, useStore } from '../store'
-import { Confirm, Err, Field, Num, num, Table, Tabs, Tag } from '../ui'
+import { Err, Field, Num, num, Table, Tabs, Tag } from '../ui'
 
 export function StaffPages({ sub }: { sub: string }) {
   const { s } = useStore()
@@ -94,7 +94,7 @@ function EmployeeForm({ title, state, employee, onSave, onCancel }: {
         {text('employeeCode', employee ? 'Код' : 'Код (хоосон бол автоматаар)', 50)}
         {text('phone', 'Утас', 20)}
         {text('extraPhones', 'Нэмэлт утас (таслалаар)', 200)}
-        {text('email', 'Имэйл')}
+        {text('email', 'Gmail (энэ хаягаар нэвтэрнэ)')}
         {employee && (
           <label><small>Төлөв</small>
             <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as EmployeeInput['status'] })}>
@@ -129,13 +129,12 @@ function Profile({ employee: e }: { employee: Employee }) {
               <dt>Код</dt><dd>{e.employeeCode}</dd>
               <dt>Албан тушаал</dt><dd>{positionName(state, e.positionId)}</dd>
               <dt>Утас</dt><dd>{[e.phone, ...e.extraPhones].filter(Boolean).join(', ') || '–'}</dd>
-              <dt>Имэйл</dt><dd>{e.email ?? '–'}</dd>
+              <dt>Нэвтрэх Gmail</dt><dd>{e.email ?? 'бүртгээгүй: нэвтэрч чадахгүй'}</dd>
               {e.terminatedAt && <><dt>Ажлаас гарсан</dt><dd>{e.terminatedAt} · {e.terminationReason && terminationReasons[e.terminationReason]}{e.terminationNote && `: ${e.terminationNote}`}</dd></>}
               {from && <><dt>Өмнөх бүртгэл</dt><dd><a href={`#staff-${from.id}`}>{from.employeeCode}, гарсан {from.terminatedAt}</a></dd></>}
               {to && <><dt>Дахин ажилд орсон</dt><dd><a href={`#staff-${to.id}`}>{to.employeeCode}</a></dd></>}
             </dl>
           </div>
-          <LoginPanel employee={e} />
           <CertsPanel employee={e} />
           <div className="actions">
             {edit && actions.terminate && <button className="primary" onClick={() => setMode('edit')}>Засах</button>}
@@ -194,31 +193,6 @@ function RehireForm({ code: initial, onSave, onCancel }: { code: string; onSave:
       {error && <p role="alert" className="error">{error}</p>}
       <div className="actions"><button className="primary">Дахин ажилд авах</button><button type="button" onClick={onCancel}>Болих</button></div>
     </form>
-  )
-}
-
-function LoginPanel({ employee: e }: { employee: Employee }) {
-  const { online, allow, userId } = useStore()
-  const [made, setMade] = useState<{ username: string; password: string } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  if (!online || e.status !== 'ACTIVE') return null
-  const login = online.logins.find((l) => l.employeeId === e.id)
-  const create = async () => {
-    setError(null)
-    try { setMade(await online.createLogin(e.id)) } catch (x) { setError((x as Error).message) }
-  }
-  return (
-    <div className="panel">
-      <h2>Нэвтрэх эрх</h2>
-      {made
-        ? <div role="status"><dl className="info"><dt>Нэвтрэх нэр</dt><dd><b>{made.username}</b></dd><dt>Түр нууц үг</dt><dd><code>{made.password}</code></dd></dl>
-            <p>Одоо бичиж өг. Дахин харагдахгүй. Эхний нэвтрэлтэд өөрөө солино.</p><button onClick={() => setMade(null)}>Хаах</button></div>
-        : <><p>{login ? <>Нэвтрэх нэр: <b>{login.username}</b></> : 'Нэвтрэх эрх олгоогүй.'}</p>
-            {allow('staff', 'edit') && e.id !== userId && (login
-              ? <Confirm label="Нууц үг шинэчлэх" ask="Хуучин нууц үг хүчингүй болж, хүн гарна." onYes={create} />
-              : <button onClick={create}>Нэвтрэх эрх олгох</button>)}</>}
-      <Err>{error}</Err>
-    </div>
   )
 }
 

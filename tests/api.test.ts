@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import migration from '../supabase/migrations/20261225000000_init.sql?raw'
+import init from '../supabase/migrations/20261224193924_food_production_init.sql?raw'
+import google from '../supabase/migrations/20261224194328_food_production_google_login.sql?raw'
 import { demoState } from '../src/data/demo'
 import { addDays, todayUb, weekStart } from '../src/domain/dates'
 import type { AppState } from '../src/domain/types'
@@ -34,62 +35,64 @@ const run = async (token: string, command: NamedCommand) => {
 }
 const okRun = async (token: string, c: NamedCommand) => { const r = await run(token, c); expect(r.body.error).toBeUndefined(); return r }
 const state = (token: string) => states.get(token)!.state
-const newStaff = async (firstName: string, positionId: string) => {
-  await okRun(srv.owner, cmd.addEmployee({ employeeCode: '', lastName: '', firstName, positionId, phone: '99112233', extraPhones: '', email: '', status: 'ACTIVE' }))
+const person = (firstName: string, positionId: string, email: string) => ({ employeeCode: '', lastName: '', firstName, positionId, phone: '99112233', extraPhones: '', email, status: 'ACTIVE' as const })
+const newStaff = async (firstName: string, positionId: string, email: string) => {
+  await okRun(srv.owner, cmd.addEmployee(person(firstName, positionId, email)))
   const employeeId = state(srv.owner).employees.find((e) => e.firstName === firstName)!.id
-  const r = await send(srv.owner, { action: 'create_login', employeeId })
-  expect(r.status).toBe(200)
-  await load(srv.owner)
-  const token = (await srv.one<{ id: string }>('select user_id id from logins where employee_id = $1', [employeeId]))!.id
-  return { employeeId, token, ...(r.body as { username: string; password: string }) }
+  await load(email)
+  return { employeeId, token: email }
 }
 type Staff = Awaited<ReturnType<typeof newStaff>>
 let chef: Staff, keeper: Staff, cook: Staff
-const ready = async (x: Staff) => { expect((await send(x.token, { action: 'set_password', password: 'long-enough-1' })).status).toBe(200); await load(x.token) }
 
-beforeAll(async () => { srv = await testServer(migration); await load(srv.owner) })
+beforeAll(async () => { srv = await testServer(init, google); await load(srv.owner) })
 
 describe('зөрүү', () => {
   it('demo төлөв: хүснэгт рүү хадгалаад уншихад яг ижил', async () => {
     const s = demoState(today)
     const empty = { ...s, ...Object.fromEntries(Object.entries(s).filter(([, v]) => Array.isArray(v)).map(([k]) => [k, []])), access: {}, certs: {} } as AppState
     expect(applyChanges(empty, diff(empty, s))).toEqual(s)
-    const other = await testServer(migration)
-    await send(other.owner, { action: 'load' })
+    const other = await testServer(init, google)
     const site = (await other.one<{ id: string }>(`insert into sites (slug, name) values ('demo', 'Demo') returning id`))!.id
-    await other.pg.query(`update logins set site_id = $1, employee_id = 'demo-2'`, [site])
     const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     const tables = Object.fromEntries(Object.entries(diff(empty, s).tables).map(([t, c]) => [t, { put: c.put!.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), v]))) }]))
     expect(await other.deps.save(site, 0, s.settings, tables)).toBe(1)
-    const back = ((await (await other.handle(post(other.owner, { action: 'load' }))).json()) as { state: AppState }).state
+    await other.pg.exec(`update employees set email = 'demo@example.test' where id = 'demo-2'`)
+    const back = ((await (await other.handle(post('demo@example.test', { action: 'load' }))).json()) as { state: AppState }).state
+    back.employees.find((e) => e.id === 'demo-2')!.email = null
     expect({ ...back, audit: [] }).toEqual({ ...s, audit: [] })
     expect(back.audit).toEqual(s.audit.slice(-500))
   })
 })
 
 describe('нэвтрэлт', () => {
-  it('токенгүй, хуурамч, холбоогүй хэрэглэгчийг оруулахгүй', async () => {
+  it('токенгүй, хуурамч, Google биш, бүртгэлгүй хаягийг оруулахгүй', async () => {
     expect((await send(null, { action: 'load' })).status).toBe(401)
-    expect((await send('худал'.replace(/./g, 'x'), { action: 'load' })).status).toBe(401)
-    const stranger = await srv.deps.createUser('x@example.test', 'p')
-    expect((await send(stranger, { action: 'load' })).body.code).toBe('no_login')
+    expect((await send('forged', { action: 'load' })).status).toBe(401)
+    expect((await send('no-google', { action: 'load' })).body.code).toBe('no_login')
+    const r = await send('stranger@example.test', { action: 'load' })
+    expect(r.body.code).toBe('no_login')
+    expect(r.body.error).toContain('stranger@example.test')
   })
   it('анхны нэвтрэлтэд лавлах үүснэ: карт бүгд ноорог', () => {
     const s = state(srv.owner)
-    expect(s.employees.map((e) => e.id)).toEqual(['owner'])
+    expect(s.employees.map((e) => e.email)).toEqual([srv.owner])
     expect(s.recipes).toHaveLength(50)
     expect(s.recipes.every((r) => r.status === 'draft')).toBe(true)
   })
-  it('шинэ хүн түр нууц үгээ солих хүртэл юу ч хийхгүй', async () => {
-    chef = await newStaff('Ахлах', 'head-chef'); keeper = await newStaff('Нярав', 'storekeeper'); cook = await newStaff('Тогооч', 'cook')
-    expect(chef.password).toHaveLength(12)
-    expect((await send(chef.token, { action: 'load' })).body.code).toBe('must_change')
-    expect((await send(chef.token, { action: 'run', ...cmd.approveRecipe('TK-001').call })).body.code).toBe('must_change')
-    expect((await send(chef.token, { action: 'set_password', password: 'short' })).status).toBe(422)
-    for (const x of [chef, keeper, cook]) await ready(x)
+  it('менежер имэйл бүртгэмэгц ажилтан орно, том жижиг үсэг хамаагүй', async () => {
+    chef = await newStaff('Ахлах', 'head-chef', 'Chef@example.test'); keeper = await newStaff('Нярав', 'storekeeper', 'keeper@example.test'); cook = await newStaff('Тогооч', 'cook', 'cook@example.test')
+    expect((await send('CHEF@example.test', { action: 'load' })).body.employeeId).toBe(chef.employeeId)
   })
-  it('нэвтрэх эрхийг зөвхөн ажилтан засах эрхтэй хүн олгоно', async () => {
-    expect((await send(cook.token, { action: 'create_login', employeeId: chef.employeeId })).status).toBe(422)
+  it('нэг имэйлээр хоёр хүн, өөрийн имэйл солих, эрхгүй хүн имэйл бүртгэхийг хориглоно', async () => {
+    expect((await run(srv.owner, cmd.addEmployee(person('Давхар', 'cook', 'CHEF@example.test')))).body.error).toMatch('өөр ажилтанд')
+    const me = state(srv.owner).employees.find((e) => e.email === srv.owner)!
+    expect((await run(srv.owner, cmd.editEmployee(me.id, { ...person('Менежер', me.positionId, 'typo@example.test'), employeeCode: me.employeeCode }))).body.error).toMatch('Өөрийн имэйлийг')
+    expect((await run(cook.token, cmd.addEmployee(person('Хулгай', 'director', 'evil@example.test')))).body.error).toMatch('эрх алга')
+  })
+  it('анхны менежерийн хаяг лавлах үүссэнээс хойш тусдаа эрх өгөхгүй', async () => {
+    await srv.pg.exec(`update sites set owner_email = 'later@example.test'`)
+    expect((await send('later@example.test', { action: 'load' })).body.code).toBe('no_login')
   })
 })
 
@@ -103,7 +106,7 @@ describe('сервер дүрмийг өөрөө шалгана', () => {
   it('илүү талбарыг хаяна', async () => {
     const c = cmd.addEmployee({ employeeCode: 'X1', lastName: '', firstName: 'Илүү', positionId: 'cook', phone: '', extraPhones: '', email: '', status: 'ACTIVE', id: 'owner' } as never)
     await okRun(srv.owner, c)
-    expect(state(srv.owner).employees.filter((e) => e.id === 'owner')).toHaveLength(1)
+    expect(state(srv.owner).employees.some((e) => e.id === 'owner')).toBe(false)
   })
   it('утас, цалин биш ч хувийн мэдээлэл, үнэ эрхгүй хүнд очихгүй', () => {
     const raw = JSON.stringify(state(cook.token))
@@ -144,13 +147,14 @@ describe('сервер дүрмийг өөрөө шалгана', () => {
     await load(srv.owner)
     expect(state(srv.owner).shifts).toHaveLength(1)
   })
-  it('ажлаас гарсан хүн тэр даруй хаагдана; код дахин ашиглахад хуучин холболт амилахгүй', async () => {
+  it('имэйл солиход хуучин нь, ажлаас гарахад тэр даруй хаагдана', async () => {
+    const e = state(srv.owner).employees.find((x) => x.id === keeper.employeeId)!
+    await okRun(srv.owner, cmd.editEmployee(e.id, { ...person('Нярав', 'storekeeper', 'keeper2@example.test'), employeeCode: e.employeeCode }))
+    expect((await send(keeper.token, { action: 'load' })).body.code).toBe('no_login')
+    expect((await send('keeper2@example.test', { action: 'load' })).status).toBe(200)
+    expect(state(srv.owner).audit.at(-1)!.text).toContain('keeper2@example.test')
     await okRun(srv.owner, cmd.dismissEmployee(cook.employeeId, { date: today, reason: 'RESIGNED', note: '' }))
-    expect((await send(cook.token, { action: 'load' })).body.code).toBe('inactive')
-    await okRun(srv.owner, cmd.addEmployee({ employeeCode: cook.username.toUpperCase(), lastName: '', firstName: 'Залгамжлагч', positionId: 'cook', phone: '', extraPhones: '', email: '', status: 'ACTIVE' }))
-    const e = state(srv.owner).employees.find((x) => x.firstName === 'Залгамжлагч')!
-    expect((await send(srv.owner, { action: 'create_login', employeeId: e.id })).body.username).toBe(cook.username)
-    expect((await send(cook.token, { action: 'load' })).status).toBe(401)
+    expect((await send(cook.token, { action: 'load' })).body.code).toBe('no_login')
   })
 })
 

@@ -6,14 +6,26 @@ import * as staff from './staff'
 import type { TerminationForm } from './termination'
 import { shiftKinds, type Certs, type Command, type ShiftKind } from './types'
 
+/** Имэйл бол нэвтрэх эрх: хоёр хүн нэг хаягтай байхгүй */
+const uniqueEmail = <T extends staff.StaffState>(s: T, id: string): T => {
+  const e = s.employees.find((x) => x.id === id)
+  const email = e?.email?.toLowerCase()
+  if (email && s.employees.some((x) => x !== e && x.status !== 'TERMINATED' && x.email?.toLowerCase() === email)) fail('Энэ имэйл өөр ажилтанд бүртгэлтэй байна')
+  return s
+}
+
 export const addEmployee = (input: staff.EmployeeInput): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
-  return log(staff.createEmployee(s, c.id(), input), c, `Ажилтан нэмэв: ${input.firstName.trim()}`)
+  const id = c.id()
+  return log(uniqueEmail(staff.createEmployee(s, id, input), id), c, `Ажилтан нэмэв: ${input.firstName.trim()}`)
 }
 export const editEmployee = (id: string, input: staff.EmployeeInput): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
   if (id === c.userId && (input.status !== 'ACTIVE' || input.positionId !== s.employees.find((e) => e.id === id)?.positionId)) fail('Өөрийн албан тушаал, төлөвийг өөрчлөхгүй')
-  return log(staff.updateEmployee(s, id, input), c, `Ажилтан зассан: ${input.firstName.trim()}`)
+  const email = s.employees.find((e) => e.id === id)?.email ?? ''
+  const changed = input.email.trim() !== email
+  if (id === c.userId && changed && email) fail('Өөрийн имэйлийг өөрчлөхгүй: буруу бичвэл дахин нэвтэрч чадахгүй')
+  return log(uniqueEmail(staff.updateEmployee(s, id, input), id), c, `Ажилтан зассан: ${input.firstName.trim()}${changed ? `, нэвтрэх имэйл: ${input.email.trim() || 'хассан'}` : ''}`)
 }
 export const dismissEmployee = (id: string, form: TerminationForm): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
@@ -25,7 +37,7 @@ export const dismissEmployee = (id: string, form: TerminationForm): Command => (
 }
 export const rehire = (id: string, newId: string, code: string): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
-  return log(staff.rehireEmployee(s, id, newId, code), c, `Дахин ажилд авав: ${fullName(need(s.employees.find((e) => e.id === id), 'Ажилтан олдсонгүй'))}`)
+  return log(uniqueEmail(staff.rehireEmployee(s, id, newId, code), newId), c, `Дахин ажилд авав: ${fullName(need(s.employees.find((e) => e.id === id), 'Ажилтан олдсонгүй'))}`)
 }
 export const putPosition = (id: string | null, name: string, isActive: boolean): Command => (s, c) => {
   require(s, c, 'staff', 'edit')

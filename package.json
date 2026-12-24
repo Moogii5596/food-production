@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "build:api": "esbuild supabase/functions/food_production_api/index.ts --bundle --minify --charset=utf8 --format=esm --platform=neutral --external:npm:* --alias:@supabase/supabase-js=npm:@supabase/supabase-js@2.121.0 --outfile=supabase/api-bundle.js"
+    "build:api": "esbuild supabase/functions/food_production_api/index.ts --bundle --minify --charset=utf8 --format=esm --platform=neutral --external:npm:* --alias:postgres=npm:postgres@4.3.0 --alias:@supabase/supabase-js=npm:@supabase/supabase-js@2.121.0 --outfile=supabase/api-bundle.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
@@ -20,6 +20,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "esbuild": "^0.28.2",
+    "postgres": "^4.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

@@ -24,7 +24,7 @@ const pages: Record<string, { name: string; module?: Module; show: (sub: string)
   hygiene: { name: 'Эрүүл ахуй', module: 'hygiene', show: (sub) => <HygienePages sub={sub} /> },
   staff: { name: 'Ажилтан', module: 'staff', show: (sub) => <StaffPages sub={sub} /> },
   reports: { name: 'Тайлан', module: 'reports', show: () => <ReportsPage /> },
-  setup: { name: 'Тохиргоо', show: () => <SetupPage /> },
+  setup: { name: 'Тохиргоо', module: 'staff', show: () => <SetupPage /> },
 }
 const readRoute = () => {
   const [, page = 'home', sub = ''] = location.hash.match(/^#([a-z]+)(?:-(.+))?$/) ?? []

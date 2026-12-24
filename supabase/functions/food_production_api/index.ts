@@ -1,42 +1,37 @@
 import { createClient } from '@supabase/supabase-js'
-import { handle, type Deps, type Login } from './handler'
+import postgres from 'postgres'
+import { handle, type Deps } from './handler'
 
 declare const Deno: { env: { get: (k: string) => string | undefined }; serve: (f: (r: Request) => Promise<Response>) => void }
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } })
-/** Хүснэгт `food_production` схемд, API-д нээлттэй биш. Зөвхөн эдгээр функцээр хүрнэ. */
-const rpc = async <T,>(name: string, args: object): Promise<T> => {
-  const { data, error } = await db.rpc(`food_production_${name}`, args)
-  if (error) throw error
-  return data as T
-}
-interface LoginRow { user_id: string; site_id: string; employee_id: string; username: string; must_change: boolean }
-const toLogin = (r: LoginRow): Login => ({ userId: r.user_id, siteId: r.site_id, employeeId: r.employee_id, username: r.username, mustChange: r.must_change })
+// Дундын төсөлд `public`, `food_production` схем API-д хаалттай тул бааз руу шууд холбогдоно.
+const sql = postgres(Deno.env.get('SUPABASE_DB_URL')!, { max: 3, idle_timeout: 20, connect_timeout: 10, prepare: false })
+/** Query бүр postgres биш, service_role эрхээр ажиллана */
+const one = <T,>(query: string, ...args: (string | number | null)[]): Promise<T> => sql.begin(async (tx) => {
+  await tx.unsafe('set local role service_role')
+  return (await tx.unsafe(`select ${query} as r`, args))[0]!.r as T
+}) as Promise<T>
+const json = (v: unknown) => (v === null ? null : JSON.stringify(v))
 
 const deps: Deps = {
-  verify: async (token) => (await db.auth.getUser(token)).data.user?.id ?? null,
-  login: async (id) => {
-    const r = await rpc<(LoginRow & { slug: string }) | null>('login', { p_user: id })
-    return r && { ...toLogin(r), slug: r.slug }
+  verify: async (token) => {
+    const { user } = (await db.auth.getUser(token)).data
+    if (!user) return null
+    // Зөвхөн Google баталгаажуулсан хаягт итгэнэ: имэйл, нууц үгээр өөрөө бүртгүүлсэн хүн бусдын нэрээр орохгүй
+    const google = user.identities?.find((i) => i.provider === 'google')?.identity_data
+    return { email: google?.email_verified === true && typeof google.email === 'string' ? google.email : null }
   },
-  logins: async (site) => (await rpc<LoginRow[]>('logins', { p_site: site })).map(toLogin),
-  load: (site) => rpc('load_site', { p_site: site }),
-  save: (site, version, settings, changes) => rpc('save_site', { p_site: site, p_version: version, p_settings: settings, p_changes: changes }),
-  createUser: async (email, password) => {
-    const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true })
-    if (error) throw error
-    return data.user.id
+  find: (email) => one('public.food_production_find_employee($1)', email),
+  load: (site) => one('public.food_production_load_site($1::uuid)', site),
+  save: async (site, version, settings, changes) => {
+    // text-ээр дамжуулна: jsonb параметрийг драйвер хоёр удаа кодлохоос сэргийлнэ. bigint бичвэр болж ирдэг.
+    const r = await one<string | null>('public.food_production_save_site($1::uuid, $2::bigint, $3::text::jsonb, $4::text::jsonb)', site, version, json(settings), json(changes))
+    return r === null ? null : Number(r)
   },
-  // Auth нь бусад апптай дундын: зөвхөн энэ программын үүсгэсэн хаягийг устгана, бусдынх бол холбоосыг нь л салгана
-  deleteUser: async (id) => {
-    const { data, error } = await db.auth.admin.getUserById(id)
-    if (error) throw error
-    if (!data.user.email?.endsWith('.food-production.invalid')) return void (await rpc('remove_login', { p_user: id }))
-    const removed = await db.auth.admin.deleteUser(id)
-    if (removed.error) throw removed.error
-  },
-  setPassword: async (id, password) => { const { error } = await db.auth.admin.updateUserById(id, { password }); if (error) throw error },
-  addLogin: async (l) => { await rpc('add_login', { p_user: l.userId, p_site: l.siteId, p_employee: l.employeeId, p_username: l.username }) },
-  passwordChanged: async (id) => { await rpc('password_changed', { p_user: id }) },
 }
-Deno.serve((req) => handle(req, deps))
+Deno.serve(async (req) => {
+  // Ажиллаж байгаа эсэхийг шалгах: бааз хариулж байна уу. Өгөгдөл буцаахгүй.
+  if (req.method === 'GET') return one('1').then(() => new Response('ok'), (e) => { console.error(e); return new Response('database', { status: 503 }) })
+  return handle(req, deps)
+})
