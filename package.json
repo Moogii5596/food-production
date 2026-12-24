@@ -1,1 +1,27 @@
-{"name":"food-production","private":true,"version":"0.1.0","type":"module","scripts":{"dev":"vite","build":"tsc --noEmit && vite build","test":"vitest run"},"dependencies":{"react":"^19.3.1","react-dom":"^19.3.1"},"devDependencies":{"@types/react":"^19.3.4","@types/react-dom":"^19.3.0","@vitejs/plugin-react":"^6.4.0","typescript":"^7.1.2","vite":"^8.4.6","vitest":"^5.1.2"}}
+{
+  "name": "food-production",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "build:api": "esbuild supabase/functions/api/index.ts --bundle --format=esm --platform=neutral --external:npm:* --alias:@supabase/supabase-js=npm:@supabase/supabase-js@2.121.0 --outfile=dist-api/index.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

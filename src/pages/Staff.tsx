@@ -1,13 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import { accessLabels, moduleKeys, modules, setAccess, type Access } from '../domain/access'
+import { addEmployee, dismissEmployee, editEmployee, putPosition, recordHours, rehire, saveCerts, setAccess, setShift } from '../commands'
+import { accessLabels, moduleKeys, modules, type Access } from '../domain/access'
 import { addDays, dayNames, dayRange, daysBetween, weekStart, type Day } from '../domain/dates'
 import { fullName } from '../domain/names'
 import { employeeStatuses, type Employee, type EmployeeInput, type EmployeeStatus, type StaffState } from '../domain/staff'
-import { addEmployee, certNames, dismissEmployee, editEmployee, noCerts, putPosition, recordHours, rehire, saveCerts, setShift, weekHours } from '../domain/staffing'
+import { certNames, noCerts, weekHours } from '../domain/staffing'
 import { lifecycleActions, terminationReasons, type TerminationForm, type TerminationReason } from '../domain/termination'
 import { shiftKinds, type Certs, type Shift, type ShiftKind } from '../domain/types'
 import { useRun, useStore } from '../store'
-import { Err, Field, Num, num, Table, Tabs, Tag } from '../ui'
+import { Confirm, Err, Field, Num, num, Table, Tabs, Tag } from '../ui'
 
 export function StaffPages({ sub }: { sub: string }) {
   const { s } = useStore()
@@ -34,8 +35,8 @@ function EmployeeList() {
     <>
       {adding
         ? <EmployeeForm title="Шинэ ажилтан" state={state} onCancel={() => setAdding(false)}
-            onSave={(input) => {
-              const error = run(addEmployee(input))
+            onSave={async (input) => {
+              const error = await run(addEmployee(input))
               if (!error) setAdding(false)
               return error
             }} />
@@ -66,7 +67,7 @@ function EmployeeList() {
 }
 
 function EmployeeForm({ title, state, employee, onSave, onCancel }: {
-  title: string; state: StaffState; employee?: Employee; onSave: (i: EmployeeInput) => string | null; onCancel: () => void
+  title: string; state: StaffState; employee?: Employee; onSave: (i: EmployeeInput) => Promise<string | null>; onCancel: () => void
 }) {
   const [f, setF] = useState<EmployeeInput>({
     employeeCode: employee?.employeeCode ?? '', lastName: employee?.lastName ?? '', firstName: employee?.firstName ?? '',
@@ -74,7 +75,7 @@ function EmployeeForm({ title, state, employee, onSave, onCancel }: {
     email: employee?.email ?? '', status: employee?.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
   })
   const [error, setError] = useState<string | null>(null)
-  const submit = (e: FormEvent) => { e.preventDefault(); setError(onSave(f)) }
+  const submit = async (e: FormEvent) => { e.preventDefault(); setError(await onSave(f)) }
   const text = (key: 'employeeCode' | 'lastName' | 'firstName' | 'phone' | 'extraPhones' | 'email', label: string, max = 100) => (
     <label><small>{label}</small><input value={f[key]} maxLength={max} onChange={(e) => setF({ ...f, [key]: e.target.value })} /></label>
   )
@@ -134,6 +135,7 @@ function Profile({ employee: e }: { employee: Employee }) {
               {to && <><dt>Дахин ажилд орсон</dt><dd><a href={`#staff-${to.id}`}>{to.employeeCode}</a></dd></>}
             </dl>
           </div>
+          <LoginPanel employee={e} />
           <CertsPanel employee={e} />
           <div className="actions">
             {edit && actions.terminate && <button className="primary" onClick={() => setMode('edit')}>Засах</button>}
@@ -143,13 +145,13 @@ function Profile({ employee: e }: { employee: Employee }) {
         </>
       )}
       {mode === 'edit' && <EmployeeForm title="Мэдээлэл засах" state={state} employee={e} onCancel={close}
-        onSave={(input) => { const error = run(editEmployee(e.id, input)); if (!error) close(); return error }} />}
+        onSave={async (input) => { const error = await run(editEmployee(e.id, input)); if (!error) close(); return error }} />}
       {mode === 'terminate' && <TerminateForm onCancel={close}
-        onSave={(form) => { const error = run(dismissEmployee(e.id, form)); if (!error) close(); return error }} />}
+        onSave={async (form) => { const error = await run(dismissEmployee(e.id, form as Parameters<typeof dismissEmployee>[1])); if (!error) close(); return error }} />}
       {mode === 'rehire' && <RehireForm code={e.employeeCode} onCancel={close}
-        onSave={(code) => {
+        onSave={async (code) => {
           const id = crypto.randomUUID()
-          const error = run(rehire(e.id, id, code))
+          const error = await run(rehire(e.id, id, code))
           if (!error) location.hash = `#staff-${id}`
           return error
         }} />}
@@ -157,12 +159,12 @@ function Profile({ employee: e }: { employee: Employee }) {
   )
 }
 
-function TerminateForm({ onSave, onCancel }: { onSave: (f: TerminationForm) => string | null; onCancel: () => void }) {
+function TerminateForm({ onSave, onCancel }: { onSave: (f: TerminationForm) => Promise<string | null>; onCancel: () => void }) {
   const { today } = useStore()
   const [f, setF] = useState<TerminationForm>({ date: today, reason: '', note: '' })
   const [error, setError] = useState<string | null>(null)
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); setError(onSave(f)) }}>
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); void onSave(f).then(setError) }}>
       <h2>Ажлаас гаргах</h2>
       <div className="fields">
         <label><small>Ажлаас гарсан огноо</small><input type="date" max={today} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
@@ -181,17 +183,42 @@ function TerminateForm({ onSave, onCancel }: { onSave: (f: TerminationForm) => s
   )
 }
 
-function RehireForm({ code: initial, onSave, onCancel }: { code: string; onSave: (code: string) => string | null; onCancel: () => void }) {
+function RehireForm({ code: initial, onSave, onCancel }: { code: string; onSave: (code: string) => Promise<string | null>; onCancel: () => void }) {
   const [code, setCode] = useState(initial)
   const [error, setError] = useState<string | null>(null)
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); setError(onSave(code)) }}>
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); void onSave(code).then(setError) }}>
       <h2>Дахин ажилд авах</h2>
       <p className="muted">Шинэ бүртгэл үүснэ, хуучин нь түүх хэвээр үлдэнэ. Албан тушаал, утас өмнөхөөсөө орно.</p>
       <div className="fields"><label><small>Код (хуучнаа ашиглаж болно)</small><input value={code} maxLength={50} onChange={(e) => setCode(e.target.value)} /></label></div>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="actions"><button className="primary">Дахин ажилд авах</button><button type="button" onClick={onCancel}>Болих</button></div>
     </form>
+  )
+}
+
+function LoginPanel({ employee: e }: { employee: Employee }) {
+  const { online, allow, userId } = useStore()
+  const [made, setMade] = useState<{ username: string; password: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (!online || e.status !== 'ACTIVE') return null
+  const login = online.logins.find((l) => l.employeeId === e.id)
+  const create = async () => {
+    setError(null)
+    try { setMade(await online.createLogin(e.id)) } catch (x) { setError((x as Error).message) }
+  }
+  return (
+    <div className="panel">
+      <h2>Нэвтрэх эрх</h2>
+      {made
+        ? <div role="status"><dl className="info"><dt>Нэвтрэх нэр</dt><dd><b>{made.username}</b></dd><dt>Түр нууц үг</dt><dd><code>{made.password}</code></dd></dl>
+            <p>Одоо бичиж өг. Дахин харагдахгүй. Эхний нэвтрэлтэд өөрөө солино.</p><button onClick={() => setMade(null)}>Хаах</button></div>
+        : <><p>{login ? <>Нэвтрэх нэр: <b>{login.username}</b></> : 'Нэвтрэх эрх олгоогүй.'}</p>
+            {allow('staff', 'edit') && e.id !== userId && (login
+              ? <Confirm label="Нууц үг шинэчлэх" ask="Хуучин нууц үг хүчингүй болж, хүн гарна." onYes={create} />
+              : <button onClick={create}>Нэвтрэх эрх олгох</button>)}</>}
+      <Err>{error}</Err>
+    </div>
   )
 }
 
@@ -257,7 +284,7 @@ function Hours({ x, edit }: { x: Shift; edit: boolean }) {
 }
 
 function Positions() {
-  const { s, allow, userId } = useStore()
+  const { s, allow, userId, online } = useStore()
   const { error, act } = useRun()
   const [name, setName] = useState('')
   const edit = allow('staff', 'edit')
@@ -268,7 +295,7 @@ function Positions() {
       {edit && <form className="filters" onSubmit={(e) => { e.preventDefault(); act(putPosition(null, name, true), () => setName('')) }}>
         <input aria-label="Шинэ албан тушаал" placeholder="Шинэ албан тушаал" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /><button className="primary">Нэмэх</button></form>}
       <Err>{error}</Err>
-      <p className="muted">Эрх программ дотор мөрдөгдөнө. Өөрийн албан тушаалын эрхийг өөрчлөхгүй. Нэвтрэлт байхгүй тул одоогоор жинхэнэ хамгаалалт биш.</p>
+      <p className="muted">Эрх программ дотор мөрдөгдөнө. Өөрийн албан тушаалын эрхийг өөрчлөхгүй.{!online && ' Demo горимд нэвтрэлт байхгүй тул жинхэнэ хамгаалалт биш.'}</p>
       <Table className="matrix" head={['Албан тушаал', 'Хүн', ...moduleKeys.map((m) => modules[m]), '']} rows={s.positions.map((p) => ({
         key: p.id, cells: [<>{p.name}{!p.isActive && ' (идэвхгүй)'}</>, count(p.id), ...moduleKeys.map((m, i) => {
           const a = s.access[p.id]?.[i] ?? 'none'

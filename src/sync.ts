@@ -1,0 +1,86 @@
+// Төлөв ↔ хүснэгтийн мөр. Командын өмнөх, дараах төлвийн зөрүүг л хадгалж, дамжуулна.
+import { can } from './domain/access'
+import type { AppState } from './domain/types'
+
+export type Row = Record<string, unknown>
+export interface Change { put?: Row[]; remove?: Row[] }
+export interface Changes { settings?: AppState['settings']; tables: Record<string, Change> }
+
+interface Spec { key: string[]; get: (s: AppState) => readonly object[]; set: (s: AppState, rows: Row[]) => AppState }
+const field = <K extends keyof AppState>(k: K, ...key: string[]): Spec => ({
+  key: key.length ? key : ['id'], get: (s) => s[k] as readonly object[], set: (s, rows) => ({ ...s, [k]: rows }),
+})
+export const tables: Record<string, Spec> = {
+  positions: field('positions'),
+  position_access: {
+    key: ['positionId'], get: (s) => Object.entries(s.access).map(([positionId, levels]) => ({ positionId, levels })),
+    set: (s, rows) => ({ ...s, access: Object.fromEntries(rows.map((r) => [r.positionId, r.levels])) }),
+  },
+  employees: field('employees'),
+  employee_certs: {
+    key: ['employeeId'], get: (s) => Object.entries(s.certs).map(([employeeId, c]) => ({ employeeId, ...c })),
+    set: (s, rows) => ({ ...s, certs: Object.fromEntries(rows.map(({ employeeId, ...c }) => [employeeId, c])) as unknown as AppState['certs'] }),
+  },
+  shifts: field('shifts'), suppliers: field('suppliers'), ingredients: field('ingredients'), recipes: field('recipes', 'id', 'version'),
+  menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), purchase_orders: field('purchases'), stock_moves: field('moves'),
+  stock_counts: field('counts'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
+  duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'),
+  // Түлхүүргүй: зөвхөн ард нь нэмнэ
+  audit_log: { key: [], get: (s) => s.audit, set: (s, rows) => ({ ...s, audit: rows as unknown as AppState['audit'] }) },
+}
+const keyOf = (spec: Spec, row: object) => JSON.stringify(spec.key.map((k) => (row as Row)[k]))
+
+export function diff(before: AppState, after: AppState): Changes {
+  const out: Changes = { tables: {} }
+  if (before.settings !== after.settings) out.settings = after.settings
+  for (const [name, spec] of Object.entries(tables)) {
+    const a = spec.get(before) as Row[], b = spec.get(after) as Row[]
+    if (a === b) continue
+    if (!spec.key.length) { if (b.length > a.length) out.tables[name] = { put: b.slice(a.length) }; continue }
+    const old = new Map(a.map((r) => [keyOf(spec, r), r]))
+    const put = b.filter((r) => { const o = old.get(keyOf(spec, r)); return o !== r && JSON.stringify(o) !== JSON.stringify(r) })
+    const now = new Set(b.map((r) => keyOf(spec, r)))
+    const remove = a.filter((r) => !now.has(keyOf(spec, r))).map((r) => Object.fromEntries(spec.key.map((k) => [k, r[k]])))
+    if (put.length || remove.length) out.tables[name] = { ...(put.length && { put }), ...(remove.length && { remove }) }
+  }
+  return out
+}
+
+export function applyChanges(s: AppState, c: Changes): AppState {
+  let next = c.settings ? { ...s, settings: c.settings } : s
+  for (const [name, change] of Object.entries(c.tables)) {
+    const spec = tables[name]!
+    const rows = spec.get(next) as Row[]
+    if (!spec.key.length) { next = spec.set(next, [...rows, ...(change.put ?? [])]); continue }
+    const gone = new Set((change.remove ?? []).map((r) => keyOf(spec, r)))
+    const put = new Map((change.put ?? []).map((r) => [keyOf(spec, r), r]))
+    const kept = rows.filter((r) => !gone.has(keyOf(spec, r))).map((r) => { const k = keyOf(spec, r), n = put.get(k); put.delete(k); return n ?? r })
+    next = spec.set(next, [...kept, ...put.values()])
+  }
+  return next
+}
+
+/** Эрхгүй мэдээллийг серверээс огт гаргахгүй: хувийн мэдээлэл ба үнэ */
+export function redactor(s: AppState, userId: string) {
+  const staff = can(s, userId, 'staff', 'view'), prices = can(s, userId, 'norms', 'view') || can(s, userId, 'reports', 'view')
+  return (name: string, row: Row): Row | null => {
+    if (!staff) {
+      if (name === 'audit_log' || (name === 'employee_certs' && row.employeeId !== userId)) return null
+      if (name === 'employees' && row.id !== userId) return { ...row, phone: null, extraPhones: [], email: null, terminationReason: null, terminationNote: null }
+      if (name === 'shifts' && row.employeeId !== userId) return null
+    }
+    if (!prices) {
+      if (name === 'ingredients') return { ...row, pricePerBase: 0, prices: [] }
+      if (name === 'production_orders') return { ...row, normCost: 0, norm: (row.norm as Row[]).map((n) => ({ ...n, price: 0 })) }
+      if (name === 'stock_moves') return { ...row, unitCost: 0 }
+      if (name === 'purchase_orders') return { ...row, lines: (row.lines as Row[]).map((l) => ({ ...l, price: 0 })) }
+    }
+    return row
+  }
+}
+type Redact = ReturnType<typeof redactor>
+const visible = (r: Redact, name: string, rows: readonly object[]) => rows.map((x) => r(name, x as Row)).filter((x): x is Row => x !== null)
+export const redactState = (s: AppState, r: Redact): AppState =>
+  Object.entries(tables).reduce((n, [name, spec]) => spec.set(n, visible(r, name, spec.get(s))), s)
+export const redactChanges = (c: Changes, r: Redact): Changes =>
+  ({ ...c, tables: Object.fromEntries(Object.entries(c.tables).map(([name, x]) => [name, { ...x, ...(x.put && { put: visible(r, name, x.put) }) }])) })

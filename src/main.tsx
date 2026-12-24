@@ -2,9 +2,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { brand } from './brand'
+import { OnlineApp } from './login'
 import { StoreProvider } from './store'
 import './style.css'
 
 document.title = brand.name
 document.documentElement.style.setProperty('--brand', brand.color)
-createRoot(document.getElementById('root')!).render(<StrictMode><StoreProvider><App /></StoreProvider></StrictMode>)
+// Датабаазын хаяг тохируулаагүй, эсвэл ?demo бол demo горим
+const online = Boolean(import.meta.env.VITE_SUPABASE_URL) && !new URLSearchParams(location.search).has('demo')
+createRoot(document.getElementById('root')!).render(<StrictMode>{online ? <OnlineApp><App /></OnlineApp> : <StoreProvider><App /></StoreProvider>}</StrictMode>)

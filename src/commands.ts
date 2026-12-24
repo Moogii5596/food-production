@@ -1,0 +1,110 @@
+// Командуудын нэгдсэн жагсаалт. Дэлгэц эндээс дуудна; сервер нэр, аргументаар нь дахин ажиллуулна.
+// Серверт ирсэн аргументыг итгэхгүй: хэлбэрийг нь шалгаж, илүү талбарыг хаяна.
+import { accessLabels, modules, setAccess as changeAccess, type Access, type Module } from './domain/access'
+import { isDay } from './domain/dates'
+import { fail } from './domain/errors'
+import * as hygiene from './domain/hygiene'
+import * as menu from './domain/menu'
+import * as production from './domain/production'
+import * as purchasing from './domain/purchasing'
+import * as recipes from './domain/recipes'
+import * as selfcheck from './domain/selfcheck'
+import * as staffing from './domain/staffing'
+import * as stock from './domain/stock'
+import { terminationReasons, type TerminationReason } from './domain/termination'
+import { meals, serveKinds, shiftKinds, type Answer, type Command, type Meal, type ServeKind, type ShiftKind, type Unit } from './domain/types'
+
+type Check<T> = (v: unknown) => T
+const bad = (): never => fail('Илгээсэн мэдээллийн хэлбэр буруу байна')
+const text = (max = 200): Check<string> => (v) => (typeof v === 'string' && v.length <= max ? v : bad())
+const id = text(80)
+const num: Check<number> = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : bad())
+const bool: Check<boolean> = (v) => (typeof v === 'boolean' ? v : bad())
+const day: Check<string> = (v) => (typeof v === 'string' && isDay(v) ? v : bad())
+const maybe = <T,>(c: Check<T>): Check<T | null> => (v) => (v === null ? null : c(v))
+const one = <T extends string>(...options: readonly T[]): Check<T> => (v) => (options.includes(v as T) ? (v as T) : bad())
+const keysOf = <T extends string>(o: Record<T, unknown>) => one(...(Object.keys(o) as T[]))
+const list = <T,>(c: Check<T>, max = 300): Check<T[]> => (v) => (Array.isArray(v) && v.length <= max ? v.map(c) : bad())
+const obj = <T extends object>(shape: { [K in keyof T]: Check<T[K]> }): Check<T> => (v) => {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return bad()
+  const from = v as Record<string, unknown>
+  return Object.fromEntries(Object.entries<Check<unknown>>(shape).map(([k, c]) => [k, c(Object.hasOwn(from, k) ? from[k] : undefined)])) as T
+}
+
+export interface Call { name: string; args: unknown[] }
+export type NamedCommand = Command & { call: Call }
+interface Entry<A extends unknown[]> { make: (...a: A) => Command; shape: { [K in keyof A]: Check<A[K]> } }
+const cmd = <A extends unknown[]>(make: (...a: A) => Command, ...shape: { [K in keyof A]: Check<A[K]> }): Entry<A> => ({ make, shape })
+
+const employee = obj<Parameters<typeof staffing.addEmployee>[0]>({
+  employeeCode: text(50), lastName: text(100), firstName: text(100), positionId: id, phone: text(30), extraPhones: text(), email: text(), status: one('ACTIVE', 'INACTIVE'),
+})
+const lines = list(obj<stock.QtyLine>({ ingredientId: id, qty: num }))
+const answers: Check<Record<number, Answer>> = (v) => {
+  if (typeof v !== 'object' || v === null) return bad()
+  return Object.fromEntries(selfcheck.checkQuestions.map((q) => [q.no, one<Answer>('yes', 'no', 'na')((v as Record<number, unknown>)[q.no])]))
+}
+
+const table = {
+  addEmployee: cmd(staffing.addEmployee, employee),
+  editEmployee: cmd(staffing.editEmployee, id, employee),
+  dismissEmployee: cmd(staffing.dismissEmployee, id, obj({ date: day, reason: keysOf<TerminationReason>(terminationReasons), note: text(500) })),
+  rehire: cmd(staffing.rehire, id, id, text(50)),
+  putPosition: cmd(staffing.putPosition, maybe(id), text(100), bool),
+  saveCerts: cmd(staffing.saveCerts, id, obj({ medical: maybe(day), tb: maybe(day), training: maybe(day) })),
+  setShift: cmd(staffing.setShift, id, day, maybe(keysOf<ShiftKind>(shiftKinds))),
+  recordHours: cmd(staffing.recordHours, id, num),
+  setAccess: cmd(changeAccess, id, keysOf<Module>(modules), keysOf<Access>(accessLabels)),
+  saveRecipeDraft: cmd(recipes.saveRecipeDraft, maybe(id), obj({
+    name: text(), category: text(), serve: keysOf<ServeKind>(serveKinds), items: list(obj({ ingredientId: id, netQty: num })), method: text(5000), minutes: maybe(num), kcal: maybe(num),
+  })),
+  approveRecipe: cmd(recipes.approveRecipe, id),
+  saveIngredient: cmd(recipes.saveIngredient, maybe(id), obj({
+    name: text(), group: text(), unit: one<Unit>('г', 'мл', 'ш'), yieldRate: num, pricePerBase: num, minStock: num, allergens: list(text(50), 30), supplierId: maybe(id),
+  })),
+  saveMenuItem: cmd(menu.saveMenuItem, day, obj({ id, day, meal: one<Meal>(...meals), recipeId: id, portions: num })),
+  removeMenuItem: cmd(menu.removeMenuItem, day, id),
+  copyMenu: cmd(menu.copyMenu, day, num),
+  approveMenu: cmd(menu.approveMenu, day),
+  reopenMenu: cmd(menu.reopenMenu, day),
+  assignOrder: cmd(production.assignOrder, id, maybe(id)),
+  startOrder: cmd(production.startOrder, id),
+  finishOrder: cmd(production.finishOrder, id, obj({ made: num, served: num, wasteReason: text(), serveTemp: num, tempAction: text(500) })),
+  issueToOrder: cmd(stock.issueToOrder, id, lines),
+  returnFromOrder: cmd(stock.returnFromOrder, id, lines),
+  writeOff: cmd(stock.writeOff, id, num, text()),
+  recordCount: cmd(stock.recordCount, lines),
+  saveSupplier: cmd(purchasing.saveSupplier, maybe(id), obj({ name: text(), phone: text(50) })),
+  createPurchase: cmd(purchasing.createPurchase, obj({ supplierId: id, dueDay: day, lines: list(obj({ ingredientId: id, qty: num, price: num })) })),
+  approvePurchase: cmd(purchasing.approvePurchase, id),
+  cancelPurchase: cmd(purchasing.cancelPurchase, id),
+  receivePurchase: cmd(purchasing.receivePurchase, id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day) })), qualityOk: bool, note: text(500) })),
+  payPurchase: cmd(purchasing.payPurchase, id),
+  logTemp: cmd(hygiene.logTemp, id, num, text(500)),
+  takeSample: cmd(hygiene.takeSample, id, num),
+  discardSample: cmd(hygiene.discardSample, id),
+  completeDuty: cmd(hygiene.completeDuty, id, text()),
+  saveDoc: cmd(hygiene.saveDoc, maybe(id), obj({ name: text(), party: text(), from: day, to: day })),
+  saveSettings: cmd(hygiene.saveSettings, obj({ headcount: num, budgetPerPortion: num, seasoning: num, productionLoss: num, gasStove: bool, centralWater: bool })),
+  saveSelfCheck: cmd(selfcheck.saveSelfCheck, answers),
+}
+type Table = typeof table
+type Commands = { [K in keyof Table]: (...args: Parameters<Table[K]['make']>) => NamedCommand }
+
+const commands = Object.fromEntries(Object.entries(table).map(([name, entry]) =>
+  [name, (...args: unknown[]) => Object.assign((entry.make as (...a: unknown[]) => Command)(...args), { call: { name, args } })])) as unknown as Commands
+
+/** Серверт: танихгүй нэр, буруу аргументыг хүлээж авахгүй */
+export function parseCall(name: unknown, args: unknown): Command {
+  if (typeof name !== 'string' || !Object.hasOwn(table, name) || !Array.isArray(args)) return bad()
+  const entry = table[name as keyof Table] as unknown as Entry<unknown[]>
+  if (args.length !== entry.shape.length) bad()
+  return entry.make(...entry.shape.map((check, i) => check(args[i])))
+}
+
+export const {
+  addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
+  saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, issueToOrder, returnFromOrder, writeOff, recordCount,
+  saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemp, takeSample, discardSample, completeDuty, saveDoc,
+  saveSettings, saveSelfCheck,
+} = commands

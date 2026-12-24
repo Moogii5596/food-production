@@ -52,3 +52,17 @@ export function baseState(startDay: string): AppState {
     audit: [],
   }
 }
+
+/** Жинхэнэ байршлын эхлэл: нэг менежер, лавлах. Карт бүгд ноорог, учир нь энд хэн ч туршиж батлаагүй. */
+export function startState(managerId: string): AppState {
+  const s = baseState('2026-01-01')
+  return {
+    ...s, suppliers: [],
+    ingredients: s.ingredients.map((i) => ({ ...i, supplierId: null })),
+    recipes: s.recipes.map((r) => ({ ...r, status: 'draft', approvedBy: null, approvedAt: null })),
+    employees: [{
+      id: managerId, employeeCode: 'Z0001', lastName: null, firstName: 'Менежер', positionId: 'production-manager', phone: null, extraPhones: [], email: null,
+      status: 'ACTIVE', terminatedAt: null, terminationReason: null, terminationNote: null, rehiredFromId: null,
+    }],
+  }
+}
