@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "build:api": "esbuild supabase/functions/api/index.ts --bundle --format=esm --platform=neutral --external:npm:* --alias:@supabase/supabase-js=npm:@supabase/supabase-js@2.121.0 --outfile=dist-api/index.js"
+    "build:api": "esbuild supabase/functions/food_production_api/index.ts --bundle --minify --charset=utf8 --format=esm --platform=neutral --external:npm:* --alias:@supabase/supabase-js=npm:@supabase/supabase-js@2.121.0 --outfile=supabase/api-bundle.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",

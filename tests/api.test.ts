@@ -164,10 +164,15 @@ describe('датабааз өөрөө хамгаална', () => {
   it('хөтчийн эрхээр хүснэгт, функц рүү шууд хандахгүй', async () => {
     for (const role of ['anon', 'authenticated']) {
       await srv.pg.exec(`set role ${role}`)
-      for (const t of ['employees', 'sites', 'logins', 'stock_moves']) await fails(`select * from public.${t}`, 'permission denied')
-      await fails(`select public.load_site('${srv.site}')`, 'permission denied')
+      for (const t of ['employees', 'sites', 'logins', 'stock_moves']) await fails(`select * from food_production.${t}`, 'permission denied')
+      await fails(`select public.food_production_load_site('${srv.site}')`, 'permission denied')
       await srv.pg.exec('reset role')
     }
+  })
+  it('өөр аппын эрх хэвээр', async () => {
+    await srv.pg.exec('set role anon')
+    await srv.pg.exec('select * from public.employees; select public.other_app()')
+    await srv.pg.exec('reset role')
   })
   it('алдаа гарвал юу ч хагас хадгалагдахгүй', async () => {
     const { version } = await srv.deps.load(srv.site)

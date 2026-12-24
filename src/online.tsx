@@ -1,4 +1,4 @@
-// Датабаазтай горим. Хөтөч хүснэгт рүү шууд хандахгүй: `api` функцээс төлвөө авч, командын нэрийг илгээнэ.
+// Датабаазтай горим. Хөтөч хүснэгт рүү шууд хандахгүй: `food_production_api` функцээс төлвөө авч, командын нэрийг илгээнэ.
 import { createClient } from '@supabase/supabase-js'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { can } from './domain/access'
@@ -23,7 +23,7 @@ export async function api<T>(body: object): Promise<T> {
   if (!data.session) throw new ApiError('signed_out', 'Дахин нэвтэрнэ үү')
   let r: Response
   try {
-    r = await fetch(`${url}/functions/v1/api`, {
+    r = await fetch(`${url}/functions/v1/food_production_api`, {
       method: 'POST', headers: { authorization: `Bearer ${data.session.access_token}`, apikey: key, 'content-type': 'application/json' },
       body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
     })
