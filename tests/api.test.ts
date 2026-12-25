@@ -4,6 +4,7 @@ import google from '../supabase/migrations/20261224194328_food_production_google
 import facility from '../supabase/migrations/20261225090000_food_production_facility.sql?raw'
 import kitchenSql from '../supabase/migrations/20261225150000_food_production_kitchen.sql?raw'
 import shortSql from '../supabase/migrations/20261225170000_food_production_shortages.sql?raw'
+import reserveSql from '../supabase/migrations/20261225190000_food_production_reserve_days.sql?raw'
 import { purchaseTotal } from '../src/domain/purchasing'
 import { demoState } from '../src/data/demo'
 import { addDays, todayUb, weekStart } from '../src/domain/dates'
@@ -50,14 +51,14 @@ const newStaff = async (firstName: string, positionId: string, email: string) =>
 type Staff = Awaited<ReturnType<typeof newStaff>>
 let chef: Staff, keeper: Staff, cook: Staff
 
-beforeAll(async () => { srv = await testServer(init, google, facility, kitchenSql, shortSql); await load(srv.owner) })
+beforeAll(async () => { srv = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql); await load(srv.owner) })
 
 describe('зөрүү', () => {
   it('demo төлөв: хүснэгт рүү хадгалаад уншихад яг ижил', async () => {
     const s = demoState(today)
     const empty = { ...s, ...Object.fromEntries(Object.entries(s).filter(([, v]) => Array.isArray(v)).map(([k]) => [k, []])), access: {}, certs: {} } as AppState
     expect(applyChanges(empty, diff(empty, s))).toEqual(s)
-    const other = await testServer(init, google, facility, kitchenSql, shortSql)
+    const other = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql)
     const site = (await other.one<{ id: string }>(`insert into sites (slug, name) values ('demo', 'Demo') returning id`))!.id
     const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     const tables = Object.fromEntries(Object.entries(diff(empty, s).tables).map(([t, c]) => [t, { put: c.put!.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), v]))) }]))

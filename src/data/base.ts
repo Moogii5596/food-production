@@ -21,13 +21,13 @@ const serveOf = (name: string, category: string): ServeKind =>
 
 export function baseState(startDay: string): AppState {
   return {
-    schema: 4,
+    schema: 5,
     positions: staffJson.positions as Position[],
     employees: staffJson.employees as Employee[],
     access: defaultAccess,
     certs: {}, shifts: [],
     ingredients: ingredientsJson.map((i): Ingredient => ({
-      ...i, unit: i.unit as Unit, minStock: 0, maxStock: 0, allergens: allergens[i.name] ?? [], supplierId: supplierOf(i.group),
+      ...i, unit: i.unit as Unit, minStock: 0, maxStock: 0, minDays: 0, maxDays: 0, allergens: allergens[i.name] ?? [], supplierId: supplierOf(i.group),
       prices: [{ day: startDay, price: i.pricePerBase }],
     })),
     recipes: recipesJson.map((r): Recipe => ({

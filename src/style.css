@@ -100,6 +100,7 @@ fieldset { border: 0; margin: 0; padding: 0; }
 .sticky { position: sticky; bottom: 0; z-index: 1; background: var(--bg); padding: 10px 0; }
 .qty { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .qty input { width: 92px; text-align: right; }
+.days input { width: 64px; }
 
 .error, .note, .ok { padding: 10px 12px; border-radius: 6px; background: var(--bad-bg); color: var(--bad); }
 .note { background: var(--warn-bg); color: var(--warn); }

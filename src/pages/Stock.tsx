@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { approvePurchase, cancelPurchase, cancelSlip, createPurchase, payPurchase, receivePurchase, recordCount, returnToStock, saveSupplier, sendToKitchen, setStockLevels, writeOff } from '../commands'
+import { approvePurchase, cancelPurchase, cancelSlip, createPurchase, payPurchase, receivePurchase, recordCount, returnToStock, saveSupplier, sendToKitchen, setReserveDays, setStockLevels, writeOff } from '../commands'
 import { addDays, isDay, timeUb } from '../domain/dates'
 import { kitchenLine, kitchenNeed } from '../domain/kitchen'
 import { purchaseSuggestions, purchaseTotal } from '../domain/purchasing'
+import { maxReserveDays, needAhead, suggestedDays } from '../domain/reserve'
 import { stockReport } from '../domain/reports'
 import { moveCost, stockLine, usableQty } from '../domain/stock'
 import { moveTypes, purchaseStatuses, type Ingredient, type PurchaseOrder, type Supplier } from '../domain/types'
@@ -10,12 +11,12 @@ import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
 import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, num, personName, Table, Tabs, Tag, toBig } from '../ui'
 
-const tabs: [string, string][] = [['stock', 'Үлдэгдэл'], ['stock-give', 'Гал тогоонд'], ['stock-purchases', 'Захиалга'], ['stock-count', 'Тооллого'], ['stock-moves', 'Хөдөлгөөн'], ['stock-suppliers', 'Нийлүүлэгч']]
+const tabs: [string, string][] = [['stock', 'Үлдэгдэл'], ['stock-give', 'Гал тогоонд'], ['stock-purchases', 'Захиалга'], ['stock-reserve', 'Нөөц'], ['stock-count', 'Тооллого'], ['stock-moves', 'Хөдөлгөөн'], ['stock-suppliers', 'Нийлүүлэгч']]
 export function StockPages({ sub }: { sub: string }) {
   const { allow } = useStore()
   const edit = allow('stock', 'edit')
-  const page = sub === 'give' && edit ? <Give /> : sub === 'purchases' ? <Purchases /> : sub === 'count' && edit ? <Count /> : sub === 'moves' ? <Moves /> : sub === 'suppliers' ? <Suppliers /> : <Balance />
-  return <><h1>Агуулах</h1><Tabs items={tabs.filter(([k]) => edit || (k !== 'stock-count' && k !== 'stock-give'))} current={sub ? `stock-${sub}` : 'stock'} />{page}</>
+  const page = sub === 'give' && edit ? <Give /> : sub === 'purchases' ? <Purchases /> : sub === 'reserve' && edit ? <Reserve /> : sub === 'count' && edit ? <Count /> : sub === 'moves' ? <Moves /> : sub === 'suppliers' ? <Suppliers /> : <Balance />
+  return <><h1>Агуулах</h1><Tabs items={tabs.filter(([k]) => edit || !['stock-count', 'stock-give', 'stock-reserve'].includes(k))} current={sub ? `stock-${sub}` : 'stock'} />{page}</>
 }
 
 function Balance() {
@@ -26,15 +27,16 @@ function Balance() {
   const [levels, setLevels] = useState<Ingredient | null>(null)
   const edit = allow('stock', 'edit')
   const all = stockReport(s, today)
-  const rows = all.filter((r) => (only === 'all' || (only === 'low' ? r.low : r.expired || r.expiring)) && (r.qty > 0 || r.ingredient.minStock > 0 || q || (edit && all.every((x) => !x.qty))) && r.ingredient.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const rows = all.filter((r) => (only === 'all' || (only === 'low' ? r.low : r.expired || r.expiring)) && (r.qty > 0 || r.level.min > 0 || q || (edit && all.every((x) => !x.qty))) && r.ingredient.name.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <>
       <div className="head"><h2>Үлдэгдэл {money(all.reduce((n, r) => n + r.value, 0)) !== money(0) && <small className="inline">нийт {money(all.reduce((n, r) => n + r.value, 0))}</small>}</h2>{edit && <button onClick={() => setWriting(true)}>Барааг актлах</button>}</div>
+      {edit && s.ingredients.every((i) => !i.maxDays) && <p className="note">Доод, дээд үлдэгдлийг цэснээс өөрөө бодуулж болно. <a href="#stock-reserve">Нөөцийн хоног оруулах</a></p>}
       <div className="filters"><input type="search" aria-label="Хайх" placeholder="Бараа хайх" value={q} onChange={(e) => setQ(e.target.value)} />
         <Chips label="Бараа шүүх" value={only} onChange={setOnly} items={[['all', 'Бүгд'], ['low', 'Дутуу', all.filter((r) => r.low).length], ['expiry', 'Хугацаа', all.filter((r) => r.expired || r.expiring).length]]} /></div>
       <Table limit={25} empty="Ийм бараа алга." head={['Бараа', 'Үлдэгдэл', 'Доод – дээд', 'Дуусах', 'Үнэлгээ', '']} rows={rows.map((r) => ({
         key: r.ingredient.id, cells: [<>{r.ingredient.name} {r.expired && <Tag tone="bad">! хугацаа дууссан</Tag>} {r.expiring && <Tag tone="warn">удахгүй дуусна</Tag>} {r.low && <Tag tone="warn">дутуу</Tag>}</>,
-          <b>{quantity(r.qty, r.ingredient.unit)}</b>, r.ingredient.minStock ? <>{quantity(r.ingredient.minStock, r.ingredient.unit)}{r.ingredient.maxStock > 0 && ` – ${quantity(r.ingredient.maxStock, r.ingredient.unit)}`}</> : '–', r.expiry?.slice(5).replace('-', '.') ?? '–', money(r.value),
+          <><b>{quantity(r.qty, r.ingredient.unit)}</b>{r.ingredient.maxDays > 0 && r.level.today > 0 && <small>өнөөдөр {quantity(r.level.today, r.ingredient.unit)} олгоно</small>}</>, r.level.min ? <>{quantity(r.level.min, r.ingredient.unit)}{r.level.max > r.level.min && ` – ${quantity(r.level.max, r.ingredient.unit)}`}{r.ingredient.maxDays > 0 && <small>{daysText(r.ingredient.minDays, r.ingredient.maxDays)}</small>}</> : r.ingredient.maxDays > 0 ? <small>{daysText(r.ingredient.minDays, r.ingredient.maxDays)}</small> : '–', r.expiry?.slice(5).replace('-', '.') ?? '–', money(r.value),
           edit ? <button onClick={() => setLevels(r.ingredient)} aria-label={`${r.ingredient.name}: доод, дээд үлдэгдэл`}>Доод, дээд</button> : null],
       }))} />
       {writing && <Modal title="Гэмтсэн, хугацаа дууссан барааг актлах" onClose={() => setWriting(false)}><WriteOff onClose={() => setWriting(false)} /></Modal>}
@@ -58,9 +60,54 @@ function Levels({ i, onClose }: { i: Ingredient; onClose: () => void }) {
         <Field label="Нийлүүлэгч"><select value={supplierId} onChange={(e) => setSupplier(e.target.value)}><option value="">–</option>{s.suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
       </div>
       {s.suppliers.length === 0 && <p className="note">Нийлүүлэгч бүртгээгүй байна. <a href="#stock-suppliers" onClick={onClose}>Эхлээд бүртгэнэ үү</a>.</p>}
+      {i.maxDays > 0 && <p className="note">Одоо {daysText(i.minDays, i.maxDays)}ийн нөөцөөр бодож байна. Энд хадгалбал кг-аар тогтоож, өөрөө шинэчлэгдэхээ болино.</p>}
       <p className="muted">{auto ? 'Доод хэмжээнээс буумагц дээд хүртэл захиалга өөрөө үүсэж, батлуулахаар хүлээнэ.' : 'Дээд үлдэгдэл хоосон бол автоматаар захиалахгүй.'}</p>
       <Err>{error}</Err><div className="actions"><button className="primary">Хадгалах</button><button type="button" onClick={onClose}>Болих</button></div>
     </form>
+  )
+}
+
+const daysText = (min: number, max: number) => (min === max ? `${min} хоног` : `${min}–${max} хоног`)
+const presets: [string, string, string][] = [['1', '1', 'Өдөр бүр'], ['3', '7', '3–7 хоног'], ['7', '30', '7–30 хоног']]
+interface ReserveRow { min: string; max: string; supplierId: string }
+/** Нөөцийн хоног: бүлгээр нь нэг товшоод, онцгойг нь засна. Кг-ийг цэс, тех картын нормоос апп бодно. */
+function Reserve() {
+  const { s, today } = useStore()
+  const { error, act } = useRun()
+  const [edits, setEdits] = useState<Record<string, ReserveRow>>({})
+  const ahead = needAhead(s, today)
+  const saved = (i: Ingredient): ReserveRow => ({ min: i.maxDays ? String(i.minDays) : '', max: i.maxDays ? String(i.maxDays) : '', supplierId: i.supplierId ?? '' })
+  const row = (i: Ingredient) => edits[i.id] ?? saved(i)
+  const put = (list: Ingredient[], f: (i: Ingredient) => Partial<ReserveRow>) => setEdits({ ...edits, ...Object.fromEntries(list.map((i) => [i.id, { ...row(i), ...f(i) }])) })
+  const changed = s.ingredients.filter((i) => JSON.stringify(row(i)) !== JSON.stringify(saved(i)))
+  const days = (t: string) => (t.trim() ? num(t) : 0)
+  const count = (t: string) => { const n = days(t); return Number.isInteger(n) && n > 0 && n <= maxReserveDays ? n : 0 }
+  const noSupplier = s.ingredients.filter((i) => count(row(i).max) && !row(i).supplierId).length
+  return (
+    <>
+      <p>Хэдэн хоногийн нөөц байлгахаа оруулна. <b>Кг-ийг цэс, тех картын нормоос апп өөрөө бодож, өдөр бүр шинэчилнэ.</b></p>
+      {!ahead.ready && <p className="note">Батлагдсан цэс алга тул кг одоогоор гарахгүй. Хоногоо оруулж болно, цэс батлагдмагц бодогдоно.</p>}
+      <p><button onClick={() => put(s.ingredients.filter((i) => !row(i).max.trim()), (i) => { const [min, max] = suggestedDays(i); return { min: String(min), max: String(max) } })}>Хоосныг саналаар бөглөх</button></p>
+      {[...new Set(s.ingredients.map((i) => i.group))].map((group) => {
+        const list = s.ingredients.filter((i) => i.group === group)
+        const same = (f: (r: ReserveRow) => string) => { const all = new Set(list.map((i) => f(row(i)))); return all.size === 1 ? [...all][0]! : '' }
+        return (
+          <section className="panel" key={group}>
+            <div className="head"><h2>{group}</h2><select aria-label={`${group}: нийлүүлэгч`} value={same((r) => r.supplierId)} onChange={(e) => put(list, () => ({ supplierId: e.target.value }))}><option value="">Нийлүүлэгч</option>{s.suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+            <Chips label={`${group}: бүгдэд`} value={same((r) => `${r.min}-${r.max}`)} onChange={(v) => { const [min, max] = v.split('-'); if (max) put(list, () => ({ min: min!, max })) }} items={presets.map(([min, max, name]) => [`${min}-${max}`, name])} />
+            <details><summary>Бараа тус бүрээр ({list.length})</summary>
+              <Table head={['Бараа', 'Доод, хоног', 'Дээд, хоног', 'Үлдэгдэл байх']} rows={list.map((i) => { const r = row(i), min = ahead.of(i.id, count(r.min)), max = ahead.of(i.id, count(r.max)); return { key: i.id, cells: [i.name,
+                <span className="qty days"><Num label={`${i.name}: доод хоног`} value={r.min} onChange={(v) => put([i], () => ({ min: v }))} /></span>, <span className="qty days"><Num label={`${i.name}: дээд хоног`} value={r.max} onChange={(v) => put([i], () => ({ max: v }))} /></span>,
+                max > 0 ? `${quantity(min, i.unit)}${max > min ? ` – ${quantity(max, i.unit)}` : ''}` : count(r.max) && ahead.ready ? 'энэ хугацаанд орохгүй' : '–'] } })} />
+            </details>
+          </section>
+        )
+      })}
+      {noSupplier > 0 && <p className="note">{noSupplier} бараанд нийлүүлэгч алга: доод, дээд нь бодогдоно, харин автомат захиалга үүсэхгүй. {s.suppliers.length === 0 && <a href="#stock-suppliers">Нийлүүлэгч бүртгэх</a>}</p>}
+      <p className="muted">Маргаашаас эхэлж тоолно. Цэс батлагдаагүй өдрийг сүүлийн 3 хүртэл долоо хоногийн дунджаар бодно.</p>
+      <Err>{error}</Err>
+      <div className="actions sticky"><button className="primary" disabled={!changed.length} onClick={() => act(setReserveDays(changed.map((i) => { const r = row(i); return { ingredientId: i.id, minDays: days(r.min), maxDays: days(r.max), supplierId: r.supplierId || null } })), () => setEdits({}))}>Хадгалах ({changed.length})</button></div>
+    </>
   )
 }
 
@@ -151,7 +198,7 @@ function Purchases() {
   return (
     <>
       <p className="muted">Баталдаг, хүлээж авдаг, төлдөг хүн тус тусдаа байна.</p>
-      {edit && !draft && <section><h2>Захиалах санал <small className="inline">дараагийн 7 хоногийн цэс + доод, дээд үлдэгдэл</small></h2>
+      {edit && !draft && <section><h2>Захиалах санал <small className="inline">цэс, доод ба дээд үлдэгдлээс</small></h2>
         {need.length === 0 && <Empty>Одоогоор дутагдах бараа алга.</Empty>}
         {s.suppliers.map((sup) => {
           const lines = need.filter((x) => x.ingredient.supplierId === sup.id)
@@ -257,7 +304,7 @@ function Count() {
   const { error, act } = useRun()
   const [counted, setCounted] = useState<Record<string, string>>({})
   const [done, setDone] = useState(false)
-  const rows = stockReport(s, today).filter((r) => r.qty > 0 || r.ingredient.minStock > 0)
+  const rows = stockReport(s, today).filter((r) => r.qty > 0 || r.level.min > 0)
   const lines = rows.filter((r) => counted[r.ingredient.id]?.trim()).map((r) => ({ ingredientId: r.ingredient.id, qty: fromBig(counted[r.ingredient.id]!, r.ingredient.unit) }))
   const last = s.counts.at(-1)
   return (

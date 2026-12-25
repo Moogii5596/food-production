@@ -10,6 +10,7 @@ import * as menu from './domain/menu'
 import * as production from './domain/production'
 import * as purchasing from './domain/purchasing'
 import * as recipes from './domain/recipes'
+import * as reserve from './domain/reserve'
 import * as selfcheck from './domain/selfcheck'
 import * as staffing from './domain/staffing'
 import * as stock from './domain/stock'
@@ -67,13 +68,14 @@ const table = {
   saveMenuItem: cmd(menu.saveMenuItem, day, obj({ id, day, meal: one<Meal>(...meals), recipeId: id, portions: num })),
   removeMenuItem: cmd(menu.removeMenuItem, day, id),
   copyMenu: cmd(menu.copyMenu, day, num),
-  approveMenu: cmd(menu.approveMenu, day),
+  approveMenu: cmd(purchasing.thenOrder(menu.approveMenu), day),
   reopenMenu: cmd(menu.reopenMenu, day),
   assignOrder: cmd(production.assignOrder, id, maybe(id)),
   startOrder: cmd(production.startOrder, id, obj({ present: list(id), missing: list(id), note: text(300) })),
   finishOrder: cmd(production.finishOrder, id, obj({ made: num, served: num, wasteReason: text(), serveTemp: num, tempAction: text(500) })),
-  // Үлдэгдэл бууж болох команд бүр автомат захиалгыг шалгана
+  // Үлдэгдэл бууж, хэрэгцээ өсөж болох команд бүр (цэс батлах ч мөн) автомат захиалгыг шалгана
   setStockLevels: cmd(purchasing.thenOrder(stock.setStockLevels), id, obj({ min: num, max: num, supplierId: maybe(id) })),
+  setReserveDays: cmd(purchasing.thenOrder(reserve.setReserveDays), list(obj<reserve.ReserveInput>({ ingredientId: id, minDays: num, maxDays: num, supplierId: maybe(id) }))),
   sendToKitchen: cmd(purchasing.thenOrder(kitchen.sendToKitchen), lines),
   writeOff: cmd(purchasing.thenOrder(stock.writeOff), id, num, text()),
   recordCount: cmd(purchasing.thenOrder(stock.recordCount), lines),
@@ -123,7 +125,7 @@ export function parseCall(name: unknown, args: unknown): Command {
 
 export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
-  saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, setStockLevels, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
+  saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
   kitchenWriteOff, countKitchen, acceptHandover, writeOff, recordCount,
   saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemp, takeSample, discardSample, completeDuty, saveDoc,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,

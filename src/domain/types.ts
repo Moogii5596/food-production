@@ -22,6 +22,9 @@ export interface Ingredient {
   minStock: number
   /** Дээд үлдэгдэл. 0-ээс их бол доод хэмжээнээс буухад энэ хүртэл автоматаар захиална. */
   maxStock: number
+  /** Нөөцийн хоног. `maxDays` > 0 бол доод, дээд үлдэгдлийг цэсийн хэрэгцээнээс бодож, дээрх хоёр хэмжээг ашиглахгүй. */
+  minDays: number
+  maxDays: number
   allergens: string[]
   supplierId: string | null
   prices: { day: Day; price: number }[]

@@ -2,6 +2,7 @@ import { baseSize } from './costing'
 import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
 import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
 import { equipmentStatus, supplyStatus } from './facility'
+import { stockLevels } from './reserve'
 import { kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
 import { recipeOf } from './production'
@@ -70,13 +71,14 @@ export function wasteReport(s: AppState, from: Day, to: Day) {
 
 /** 5. Агуулахын үлдэгдэл, хугацаа */
 export function stockReport(s: AppState, today: Day) {
-  const stock = stockOf(s.moves)
+  const stock = stockOf(s.moves), levels = stockLevels(s, today)
   return s.ingredients.map((ingredient) => {
+    const level = levels.get(ingredient.id)!
     const line = stock.get(ingredient.id) ?? { qty: 0, lots: [], avgCost: 0 }
     const expiry = line.lots.reduce<Day | null>((m, l) => (l.expiry && (!m || l.expiry < m) ? l.expiry : m), null)
     return {
       ingredient, qty: line.qty, value: (line.qty / baseSize(ingredient.unit)) * line.avgCost, expiry,
-      low: line.qty < ingredient.minStock, expired: expiry !== null && expiry < today, expiring: expiry !== null && expiry >= today && daysBetween(today, expiry) <= 3,
+      level, low: level.free < level.min, expired: expiry !== null && expiry < today, expiring: expiry !== null && expiry >= today && daysBetween(today, expiry) <= 3,
     }
   })
 }

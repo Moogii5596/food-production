@@ -4,7 +4,8 @@ import { fail, need, nonNegative, positive } from './errors'
 import { cleanName } from './names'
 import { withPrice } from './recipes'
 import { kitchenNeed } from './kitchen'
-import { receiptMove, stockLine, usableQty } from './stock'
+import { stockLevels } from './reserve'
+import { receiptMove } from './stock'
 import type { AppState, Command, Ctx, Ingredient, PurchaseOrder, Supplier } from './types'
 
 export const purchaseTotal = (s: AppState, p: PurchaseOrder, received = false) => p.lines.reduce((n, l) => {
@@ -92,27 +93,31 @@ function incoming(s: AppState) {
 }
 const roundUp = (i: Ingredient, qty: number) => { const step = i.unit === 'ш' ? 10 : 1000; return Math.ceil(qty / step - 1e-9) * step }
 
-/** Захиалах санал = батлагдсан цэсэнд гал тогоонд дутах хэмжээ + доод (дээд байвал дээд) үлдэгдэл − ашиглаж болох үлдэгдэл − ирэх захиалга */
+/** Нөөцийн хоногтой бараа: доодоос буувал дээд хүртэл. Бусад нь:
+ * захиалах санал = батлагдсан цэсэнд гал тогоонд дутах хэмжээ + доод (дээд байвал дээд) үлдэгдэл − ашиглаж болох үлдэгдэл − ирэх захиалга */
 export function purchaseSuggestions(s: AppState, today: Day, until: Day) {
   const required = new Map(kitchenNeed(s, today, until).map((x) => [x.ingredient.id, Math.max(0, x.required - x.have - x.coming)]))
-  const coming = incoming(s)
+  const coming = incoming(s), levels = stockLevels(s, today)
   return s.ingredients.flatMap((ingredient) => {
+    const { min, max, free } = levels.get(ingredient.id)!
+    const have = free + (coming.get(ingredient.id) ?? 0)
+    if (ingredient.maxDays) return have < min ? [{ ingredient, required: max, have, qty: roundUp(ingredient, max - have) }] : []
     const req = required.get(ingredient.id) ?? 0
-    const have = usableQty(stockLine(s, ingredient.id), today) + (coming.get(ingredient.id) ?? 0)
-    if (req + ingredient.minStock - have <= 1e-6) return []
-    return [{ ingredient, required: req, have, qty: roundUp(ingredient, req + Math.max(ingredient.minStock, ingredient.maxStock) - have) }]
+    if (req + min - have <= 1e-6) return []
+    return [{ ingredient, required: req, have, qty: roundUp(ingredient, req + Math.max(min, max) - have) }]
   })
 }
 
 /** Автомат захиалга: доод үлдэгдлээс буусан барааг дээд хүртэл. Нэг нийлүүлэгчийнх нэг ноорогт нэмэгдэнэ. Батлахыг хүн шийднэ. */
 export function autoOrder(s: AppState, c: Ctx): AppState {
-  const coming = incoming(s)
+  const coming = incoming(s), levels = stockLevels(s, c.today)
   const lines = new Map<string, PurchaseInput['lines']>()
   for (const i of s.ingredients) {
-    if (!i.maxStock || !i.supplierId) continue
-    const have = usableQty(stockLine(s, i.id), c.today) + (coming.get(i.id) ?? 0)
-    if (have >= i.minStock) continue
-    lines.set(i.supplierId, [...(lines.get(i.supplierId) ?? []), { ingredientId: i.id, qty: roundUp(i, i.maxStock - have), price: i.pricePerBase }])
+    const { min, max, free } = levels.get(i.id)!
+    if (!max || !i.supplierId) continue
+    const have = free + (coming.get(i.id) ?? 0)
+    if (have >= min) continue
+    lines.set(i.supplierId, [...(lines.get(i.supplierId) ?? []), { ingredientId: i.id, qty: roundUp(i, max - have), price: i.pricePerBase }])
   }
   let next = s
   for (const [supplierId, add] of lines) {

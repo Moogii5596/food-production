@@ -75,7 +75,7 @@ export const saveIngredient = (id: string | null, f: IngredientInput): Command =
   if (old && old.unit !== f.unit) fail('Нэгжийг солихгүй: хуучин бүртгэл буруу болно')
   const next = old
     ? withPrice({ ...old, ...f, name, pricePerBase: old.pricePerBase }, c.today, f.pricePerBase)
-    : { ...f, name, id: c.id(), minStock: 0, maxStock: 0, prices: [{ day: c.today, price: f.pricePerBase }] }
+    : { ...f, name, id: c.id(), minStock: 0, maxStock: 0, minDays: 0, maxDays: 0, prices: [{ day: c.today, price: f.pricePerBase }] }
   const ingredients = old ? s.ingredients.map((i) => (i === old ? next : i)) : [...s.ingredients, next]
   return log({ ...s, ingredients }, c, `Орц «${name}»: гарц ${Math.round(f.yieldRate * 100)}%, үнэ ${f.pricePerBase} ₮`)
 }

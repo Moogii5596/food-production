@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { baseState } from '../src/data/base'
 import { can, setAccess } from '../src/domain/access'
-import { addDays, weekday } from '../src/domain/dates'
+import { addDays, daysBetween, weekday, weekStart } from '../src/domain/dates'
 import * as facility from '../src/domain/facility'
 import * as hygiene from '../src/domain/hygiene'
 import * as kitchen from '../src/domain/kitchen'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
 import { assignOrder, finishOrder, startOrder as start } from '../src/domain/production'
-import { approvePurchase, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
+import { approvePurchase, autoOrder, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
 import { alerts, normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../src/domain/selfcheck'
 import { addEmployee, dismissEmployee, editEmployee, putPosition, recordHours, rehire, setShift } from '../src/domain/staffing'
 import { receiptMove, recordCount, setStockLevels, stockLine, writeOff } from '../src/domain/stock'
+import { setReserveDays, stockLevels } from '../src/domain/reserve'
 import { redactor, redactState } from '../src/sync'
 import type { Answer, AppState, Command, Recipe } from '../src/domain/types'
 
@@ -252,6 +253,54 @@ describe('худалдан авалт', () => {
     s = run(s, who.manager, approvePurchase(s.purchases[0]!.id, 370000))
     s = run(s, who.keeper, cancelPurchase(s.purchases[0]!.id), levels(1000, 0))
     expect(run(s, who.keeper, off('a', 2500, 'Гэмтсэн')).purchases).toHaveLength(1) // дээд хоосон: унтарсан
+  })
+})
+
+describe('нөөцийн хоног', () => {
+  const days = (minDays: number, maxDays: number, supplierId: string | null = 'sup-meat') => setReserveDays([{ ingredientId: 'a', minDays, maxDays, supplierId }])
+  // DAY-ийн хоолыг хуулж, өгсөн өдрүүдэд тавина: өдөрт 10 кг
+  const cooking = (...on: number[]) => { const s = planned(); return { ...s, orders: on.map((d) => ({ ...s.orders[0]!, id: `o${d}`, day: addDays(DAY, d) })) } }
+  const week = weekStart(DAY), offset = daysBetween(DAY, week)
+  const level = (s: AppState, day = DAY) => stockLevels(s, day).get('a')!
+
+  it('доод, дээд нь маргаашаас эхэлсэн цэсийн хэрэгцээ; өдөр өнгөрөхөд өөрөө шинэчлэгдэнэ', () => {
+    const next = offset + 7 // ирэх Даваа
+    const s = run(cooking(next, next + 1, next + 2, next + 4), who.keeper, days(3, 7))
+    const sunday = addDays(week, 6)
+    expect(level(s, sunday)).toMatchObject({ min: 30000, max: 40000 })
+    expect(level(s, addDays(sunday, 1)).min).toBe(20000) // Мя, Лх, Пү(хоолгүй)
+    expect(level({ ...s, orders: s.orders.map((o) => ({ ...o, status: 'cancelled' as const })) }, sunday)).toMatchObject({ min: 0, max: 0 })
+  })
+  it('цэсгүй долоо хоногийг дунджаар: сарын нөөц', () => {
+    const next = offset + 7
+    const s = run(cooking(...[0, 1, 2, 3, 4, 5, 6].map((d) => next + d)), who.keeper, days(7, 30))
+    expect(level(s, addDays(week, 6))).toMatchObject({ min: 70000, max: 300000 })
+  })
+  it('өнөөдөр олгохыг хасаж тооцно; өдөр бүрийн бараа 1–1 хоногоор захиалагдана', () => {
+    const next = offset + 7, monday = addDays(week, 7)
+    let s = run(cooking(next, next + 1), who.keeper, days(1, 1))
+    s = withStock(s, 15000)
+    expect(level(s, monday)).toMatchObject({ min: 10000, max: 10000, free: 5000, today: 10000 })
+    const ordered = autoOrder(s, { userId: who.keeper, now: `${monday}T00:00:00.000Z`, today: monday, id: () => 'x1' })
+    expect(ordered.purchases[0]).toMatchObject({ auto: true, lines: [{ ingredientId: 'a', qty: 5000 }] })
+    expect(purchaseSuggestions(s, monday, monday)[0]!.qty).toBe(5000)
+    expect(purchaseSuggestions(ordered, monday, monday)).toHaveLength(0)
+    expect(autoOrder(ordered, { userId: who.keeper, now: '', today: monday, id: () => 'x2' })).toBe(ordered)
+    // Няравт жор очихгүй ч ижил тоо гарна
+    expect(level(redactState(s, redactor(s, who.keeper)), monday)).toEqual(level(s, monday))
+  })
+  it('нийлүүлэгчгүй бол бодогдоно, захиалга үүсэхгүй; кг оруулбал хоног унтарна', () => {
+    const s = run(cooking(offset + 7), who.keeper, days(7, 30, null))
+    expect(level(s).max).toBeGreaterThan(0)
+    expect(autoOrder(s, { userId: who.keeper, now: '', today: DAY, id: () => 'x' }).purchases).toHaveLength(0)
+    const manual = run(s, who.keeper, setStockLevels('a', { min: 1000, max: 2000, supplierId: 'sup-meat' }))
+    expect(manual.ingredients[0]).toMatchObject({ minDays: 0, maxDays: 0 })
+    expect(level(manual)).toMatchObject({ min: 1000, max: 2000 })
+  })
+  it('буруу хоног, эрхгүй хүнийг зөвшөөрөхгүй', () => {
+    const s = small()
+    for (const [a, b] of [[0, 7], [7, 3], [1.5, 3], [1, 91], [-1, 1]] as const) expect(() => run(s, who.keeper, days(a, b))).toThrow()
+    expect(() => run(s, who.cook, days(1, 1))).toThrow('эрх')
   })
 })
 

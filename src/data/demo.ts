@@ -7,6 +7,7 @@ import * as menu from '../domain/menu'
 import * as production from '../domain/production'
 import * as purchasing from '../domain/purchasing'
 import { saveRecipeDraft } from '../domain/recipes'
+import { setReserveDays, suggestedDays } from '../domain/reserve'
 import { checkQuestions } from '../domain/selfcheck'
 import * as staffing from '../domain/staffing'
 import * as stock from '../domain/stock'
@@ -17,7 +18,7 @@ const user = { manager: 'demo-2', chef: 'demo-3', lead: 'demo-4', keeper: 'demo-
 const cooks = ['demo-6', 'demo-7', 'demo-8', 'demo-9', 'demo-10']
 const lunch = ['Гуляш, нухаш, будаатай', 'Цуйван, үхрийн', 'Шарсан гуя, будаатай', 'Котлет, нухаштай', 'Плов, хонины', 'Будаатай хуурга', 'Терияки тахиа, будаатай']
 const dinner = ['Гурилтай шөл', 'Борш', 'Ногоотой шөл', 'Гурилтай шөл', 'Борш', 'Ногоотой шөл', 'Гурилтай шөл']
-const shelfDays: Record<string, number> = { Мах: 21, Ногоо: 12, 'Өндөг, сүү': 21 }
+const shelfDays: Record<string, number> = { Мах: 90, Ногоо: 12, 'Өндөг, сүү': 21 }
 
 export function demoState(today: Day): AppState {
   const thisWeek = weekStart(today)
@@ -39,18 +40,8 @@ export function demoState(today: Day): AppState {
     ([['Өдөр', lunch[i]!], ['Орой', dinner[i]!]] as [Meal, string][]).map(([meal, name]) =>
       menu.saveMenuItem(week, { id: `m-${week}-${meal === 'Өдөр' ? 1 : 2}-${i}`, day, meal, recipeId: recipeId(name), portions: s.settings.headcount })))
 
-  // Доод үлдэгдэл: 7 хоногийн хэрэгцээний 12% орчим
-  const weekNeed = new Map<string, number>()
-  for (const name of [...lunch, ...dinner]) for (const i of s.recipes.find((r) => r.name === name)!.items) {
-    weekNeed.set(i.ingredientId, (weekNeed.get(i.ingredientId) ?? 0) + (i.netQty / unitOf(i.ingredientId).yieldRate) * 200)
-  }
   s = {
     ...s,
-    ingredients: s.ingredients.map((i) => {
-      const step = i.unit === 'ш' ? 10 : 500
-      const minStock = Math.ceil(((weekNeed.get(i.id) ?? 0) * 0.12) / step) * step
-      return { ...i, minStock, maxStock: minStock * 3 }
-    }),
     certs: Object.fromEntries(s.employees.map((e, i) => [e.id, {
       medical: addDays(today, i === 7 ? -3 : 18 + i * 11), tb: addDays(today, 60 + i * 17), training: addDays(today, 95),
     }])),
@@ -64,10 +55,13 @@ export function demoState(today: Day): AppState {
     ],
   }
 
-  const receive = (day: Day, late: boolean) => {
-    for (const p of s.purchases.filter((x) => x.status === 'approved' && x.dueDay <= day && (late || x.supplierId !== 'sup-veg' || x.dueDay !== addDays(thisWeek, -8)))) {
-      const short = p.supplierId === 'sup-dry' && p.dueDay === addDays(thisWeek, -8)
-      at(day, 6, user.keeper, purchasing.receivePurchase(p.id, {
+  // Махыг сараар, ногоог 3–7 хоногоор, нарийн ногоог өдөр бүр
+  at(start, 8, user.keeper, setReserveDays(s.ingredients.map((i) => { const [minDays, maxDays] = suggestedDays(i); return { ingredientId: i.id, minDays, maxDays, supplierId: i.supplierId } })))
+
+  const receive = (day: Day) => {
+    for (const p of s.purchases.filter((x) => x.status === 'approved' && x.dueDay <= day && (x.auto || x.dueDay < day))) {
+      const short = p.supplierId === 'sup-dry' && !s.purchases.some((x) => x.supplierId === 'sup-dry' && x.receivedDay)
+      at(day, 5, user.keeper, purchasing.receivePurchase(p.id, {
         lines: p.lines.map((l, i) => {
           const days = shelfDays[unitOf(l.ingredientId).group]
           return { ingredientId: l.ingredientId, received: short && i === 0 ? l.qty * 0.9 : l.qty, expiry: addDays(day, days ?? 180) }
@@ -83,21 +77,13 @@ export function demoState(today: Day): AppState {
     if (nextWeek <= thisWeek && wd === 3) at(day, 15, user.chef, ...planWeek(nextWeek))
     if (nextWeek <= thisWeek && wd === 4) {
       at(day, 10, user.manager, menu.approveMenu(nextWeek))
-      const need = purchasing.purchaseSuggestions(s, day, addDays(nextWeek, 6))
-      for (const supplier of s.suppliers) {
-        const lines = need.filter((x) => x.ingredient.supplierId === supplier.id).map((x) => ({
-          ingredientId: x.ingredient.id, qty: x.qty,
-          // Сүүлийн долоо хоногт үхрийн мах 4%-иар өссөн жишээ
-          price: Math.round((x.ingredient.pricePerBase * (nextWeek === thisWeek && x.ingredient.name === 'Үхрийн мах, цул' ? 1.04 : 1)) / 10) * 10,
-        }))
-        if (lines.length) at(day, 14, user.keeper, purchasing.createPurchase({ supplierId: supplier.id, dueDay: addDays(day, 2), lines }))
+      // Сүүлийн долоо хоногт үхрийн мах 4%-иар өссөн, нэг хоног хоцорч ирсэн жишээ
+      if (nextWeek === thisWeek) {
+        const beef = s.ingredients.find((i) => i.name === 'Үхрийн мах, цул')!
+        at(day, 14, user.keeper, purchasing.createPurchase({ supplierId: beef.supplierId!, dueDay: addDays(day, 1), lines: [{ ingredientId: beef.id, qty: 10000, price: Math.round((beef.pricePerBase * 1.04) / 10) * 10 }] }))
       }
-      for (const p of s.purchases.filter((x) => x.status === 'draft')) at(day, 16, user.manager, purchasing.approvePurchase(p.id, purchasing.purchaseTotal(s, p)))
-      for (const p of s.purchases.filter((x) => x.status === 'received' && x.receivedDay! <= addDays(day, -5))) at(day, 17, user.accountant, purchasing.payPurchase(p.id))
     }
-    if (wd === 6) receive(day, false)
-    if (wd === 0) receive(day, true)
-
+    receive(day)
     for (const p of s.tempPoints) for (const hour of day === today ? [7] : [7, 19]) {
       const bad = p.id === 'meat' && hour === 19 && day === addDays(thisWeek, -5)
       const target = p.min === null ? p.max - 1.5 : (p.min + p.max) / 2
@@ -140,6 +126,9 @@ export function demoState(today: Day): AppState {
       }))
       at(day, evening ? 19 : 13, user.lead, hygiene.takeSample(o.id, 150))
     }
+    at(day, 9, user.keeper, (x, c) => purchasing.autoOrder(x, c))
+    if (day !== today) for (const p of s.purchases.filter((x) => x.status === 'draft')) at(day, 16, user.manager, purchasing.approvePurchase(p.id, purchasing.purchaseTotal(s, p)))
+    for (const p of s.purchases.filter((x) => x.status === 'received' && x.receivedDay! <= addDays(day, -5))) at(day, 17, user.accountant, purchasing.payPurchase(p.id))
     // Өдрийн эцсийн тооллого: үхрийн мах нормоос илүү зарцуулагддаг жишээ
     if (day >= firstWeek && day !== today) {
       const lines = [...kitchen.kitchenOf(s.kitchenMoves)].filter(([, l]) => l.qty > 0).map(([ingredientId, l]) => {
@@ -181,13 +170,6 @@ export function demoState(today: Day): AppState {
   at(today, 9, user.chef, saveRecipeDraft(tsuivan.id, { ...tsuivan, items: tsuivan.items.map((i, k) => (k === 0 ? { ...i, netQty: 85 } : i)) }))
   const oil = s.ingredients.find((i) => i.name === 'Ургамлын тос')!
   at(today, 9, user.keeper, purchasing.createPurchase({ supplierId: 'sup-dry', dueDay: addDays(today, 2), lines: [{ ingredientId: oil.id, qty: 10000, price: oil.pricePerBase }] }))
-
-  // Хоёр барааны доод хэмжээг өсгөхөд автомат захиалга үүснэ
-  for (const name of ['Гахайн нуруу', 'Сүү']) {
-    const i = s.ingredients.find((x) => x.name === name)!
-    const min = Math.ceil(stock.usableQty(stock.stockLine(s, i.id), today) / 1000 + 0.5) * 1000
-    at(today, 9, user.keeper, purchasing.thenOrder(stock.setStockLevels)(i.id, { min, max: min * 3, supplierId: i.supplierId }))
-  }
 
   // Аж ахуй
   const machines: [string, string, number | null, number][] = [

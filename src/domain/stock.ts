@@ -69,7 +69,7 @@ export const setStockLevels = (ingredientId: string, f: { min: number; max: numb
   if (f.max > 0 && f.min === 0) fail('Автомат захиалгад доод үлдэгдэл хэрэгтэй')
   if (f.supplierId && !s.suppliers.some((x) => x.id === f.supplierId)) fail('Нийлүүлэгч олдсонгүй')
   if (f.max > 0 && !f.supplierId) fail('Автомат захиалгад нийлүүлэгч сонгоно уу')
-  const next = { ...i, minStock: f.min, maxStock: f.max, supplierId: f.supplierId }
+  const next = { ...i, minStock: f.min, maxStock: f.max, minDays: 0, maxDays: 0, supplierId: f.supplierId }
   return log({ ...s, ingredients: s.ingredients.map((x) => (x === i ? next : x)) }, c, `«${i.name}»: доод ${f.min}, дээд ${f.max || '–'} ${i.unit}`)
 }
 export const writeOff = (ingredientId: string, qty: number, reason: string): Command => (s, c) => {
