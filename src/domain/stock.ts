@@ -56,8 +56,8 @@ export const wholeQty = (s: AppState, id: string, qty: number, have: number) =>
   have > 0 && Math.abs(qty - have) <= (s.ingredients.find((i) => i.id === id)?.unit === 'ш' ? 0.05 : 0.5) + EPS ? have : qty
 
 export interface QtyLine { ingredientId: string; qty: number }
-export const cleanLines = (lines: readonly QtyLine[]) => {
-  for (const l of lines) nonNegative(l.qty, 'Хэмжээ')
+export const cleanLines = (s: AppState, lines: readonly QtyLine[]) => {
+  for (const l of lines) nonNegative(l.qty, `«${nameOf(s, l.ingredientId)}»`)
   if (new Set(lines.map((l) => l.ingredientId)).size !== lines.length) fail('Нэг орц хоёр удаа орсон байна')
   const used = lines.filter((l) => l.qty > 0)
   if (!used.length) fail('Дор хаяж нэг мөрийн хэмжээ оруулна уу')

@@ -6,7 +6,7 @@ import { sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
 import { kitchenLine, shortagesOf } from '../domain/kitchen'
 import { activeDay } from '../domain/kitchenDay'
-import { canTaste, qualityOf, recipeOf, serveLimits, wasteReasons } from '../domain/production'
+import { canTaste, cooked, isOwn, qualityOf, recipeOf, serveLimits, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
 import { meals, type AppState, type ProductionOrder } from '../domain/types'
 import { money, quantity } from '../format'
@@ -76,9 +76,9 @@ function Quality({ o }: { o: ProductionOrder }) {
   return (
     <div className="panel"><h2>Олгохын өмнөх чанар</h2>
       {last && <p className="note">Зөвшөөрөөгүй: {last.note} ({personName(s, last.by)}). Засаад дахин шалгуулна.</p>}
-      <p className="muted">Амт, үнэр, өнгө, үзэмжийг ахлах шалгана. Хийсэн хүн өөрөө зөвшөөрөхгүй. А/406, 9.2</p>
+      <p className="muted">Амт, үнэр, өнгө, үзэмжийг ахлах шалгана. Хийсэн, эхлүүлсэн хүн өөрөө зөвшөөрөхгүй. Зөвшөөрөөгүй хоолыг олгохгүй. А/406, 9.2</p>
       <Err>{error}</Err>
-      {canTaste(s, userId) && o.assigneeId !== userId && (note === null
+      {canTaste(s, userId) && !cooked(s, o, userId) && (note === null
         ? <div className="actions"><button className="primary" onClick={() => act(checkQuality(o.id, true, ''))}>Амсаж, зөвшөөрсөн</button><button onClick={() => setNote('')}>Зөвшөөрөхгүй</button></div>
         : <form className="filters" onSubmit={(e) => { e.preventDefault(); act(checkQuality(o.id, false, note), () => setNote(null)) }}><input aria-label="Юу болохгүй байна" placeholder="Юу болохгүй байна?" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /><button className="primary">Бүртгэх</button><button type="button" onClick={() => setNote(null)}>Болих</button></form>)}
     </div>
@@ -86,8 +86,9 @@ function Quality({ o }: { o: ProductionOrder }) {
 }
 
 function OrderPage({ o }: { o: ProductionOrder }) {
-  const { s, today, allow } = useStore()
+  const { s, userId, today, allow } = useStore()
   const { error, act } = useRun()
+  const mine = allow('production', 'edit') && isOwn(s, { userId }, o)
   const [starting, setStarting] = useState(false)
   const now = activeDay(s), opened = now !== null && (now.day === today || now.day === o.day)
   const short = o.status === 'planned' ? shortagesOf(s, o) : []
@@ -103,7 +104,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
       <div className="panel"><Assign o={o} />
         <Err>{error}</Err>
         <div className="actions">
-          {o.status === 'planned' && allow('production', 'edit') && (!opened ? <a className="button primary" href="#kitchen">{now ? `${now.day}-ны өдрийг хаах` : 'Өдрийн нээлт хийх'}</a> : waiting ? <a className="button primary" href="#kitchen">Ирсэн барааг хүлээж авах</a>
+          {o.status === 'planned' && mine && (!opened ? <a className="button primary" href="#kitchen">{now ? `${now.day}-ны өдрийг хаах` : 'Өдрийн нээлт хийх'}</a> : waiting ? <a className="button primary" href="#kitchen">Ирсэн барааг хүлээж авах</a>
             : <button className="primary" onClick={() => (short.length ? setStarting(true) : act(startOrder(o.id, { present: [], missing: [], note: '' })))}>Эхлүүлэх</button>)}
           {!sample && (o.status === 'started' || o.status === 'done') && o.day >= addDays(today, -1) && allow('hygiene', 'edit') && <button onClick={() => act(takeSample(o.id, sampleRule.grams))}>Дээж авсан ({sampleRule.grams} г)</button>}
           {sample && <Tag tone="good">✓ Дээж авсан, {sample.keepUntil} хүртэл</Tag>}
@@ -114,7 +115,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
         {starting && <Modal title="Дутуу орц гал тогоонд байгаа юу?" onClose={() => setStarting(false)}><StartShort o={o} onClose={() => setStarting(false)} /></Modal>}
       </div>
       {(o.status === 'started' || o.status === 'done') && <Quality o={o} />}
-      {o.status === 'started' && allow('production', 'edit') && <Finish o={o} />}
+      {o.status === 'started' && mine && <Finish o={o} />}
       {o.status === 'done' && (
         <div className="panel"><dl className="info">
           <dt>Хийсэн / гарсан</dt><dd>{o.made} / {o.served} порц</dd>

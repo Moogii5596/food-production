@@ -233,7 +233,7 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (n(badTemp)) add('high', 'hygiene', '#hygiene', `Өнөөдөр ${n(badTemp)} хэмжилт нормоос гадуур`)
   const unmeasured = pointsOn(s, today).filter((p) => !s.tempLogs.some((l) => l.day === today && l.pointId === p.id))
   if (n(unmeasured)) add('mid', 'hygiene', '#hygiene', `Өнөөдөр хэм аваагүй: ${unmeasured.map((p) => p.name).join(', ')}`)
-  const untasted = s.orders.filter((o) => o.status === 'done' && o.day >= addDays(today, -1) && !qualityOf(s, o.id))
+  const untasted = s.orders.filter((o) => o.status === 'done' && o.served! > 0 && o.day >= addDays(today, -1) && !qualityOf(s, o.id))
   if (n(untasted)) add('mid', 'production', `#production-${untasted[0]!.id}`, `${n(untasted)} хоолны чанарын шалгалт бүртгэгдээгүй`)
   const sampled = new Set(s.samples.map((x) => x.orderId))
   const noSample = s.orders.filter((o) => o.status === 'done' && o.day >= addDays(today, -1) && !sampled.has(o.id))

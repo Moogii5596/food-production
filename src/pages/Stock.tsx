@@ -258,7 +258,7 @@ function Purchase({ p }: { p: PurchaseOrder }) {
   const late = p.status === 'approved' && p.dueDay < today
   return (
     <details className="panel" open={p.status === 'draft' || p.status === 'approved'}>
-      <summary><b>{p.no} · {supplier?.name}</b> {p.auto && <Tag>автомат</Tag>} <Tag tone={late ? 'bad' : p.status === 'paid' ? 'good' : p.status === 'cancelled' ? undefined : 'warn'}>{late ? '! Хоцорсон' : purchaseStatuses[p.status]}</Tag>
+      <summary><b>{p.no} · {supplier?.name}</b> {p.auto && <Tag>автомат</Tag>} <Tag tone={late ? 'bad' : p.status === 'paid' ? 'good' : p.status === 'cancelled' ? undefined : 'warn'}>{late ? '! Хоцорсон' : p.status === 'cancelled' && p.receivedDay ? 'Буцаасан' : purchaseStatuses[p.status]}</Tag>
         <small>{money(purchaseTotal(s, p, got))} · {got ? `ирсэн ${p.receivedDay}` : `ирэх ${p.dueDay}`}</small></summary>
       <p className="muted">{p.auto ? 'Доод үлдэгдлээс буусан тул программ үүсгэсэн' : `Үүсгэсэн ${personName(s, p.createdBy)}`}{p.approvedBy && ` · баталсан ${personName(s, p.approvedBy)}`}{p.receivedBy && ` · хүлээн авсан ${personName(s, p.receivedBy)}`}{p.paidBy && ` · төлсөн ${personName(s, p.paidBy)}`}</p>
       {p.note && <p className="note">{p.note}</p>}
@@ -282,17 +282,22 @@ function Receive({ p, onClose }: { p: PurchaseOrder; onClose: () => void }) {
   const { s, today } = useStore()
   const { error, act } = useRun()
   const unit = (id: string) => s.ingredients.find((i) => i.id === id)!.unit
-  const [rows, setRows] = useState(() => p.lines.map((l) => ({ id: l.ingredientId, qty: toBig(l.qty, unit(l.ingredientId)), expiry: '' })))
-  const [qualityOk, setQuality] = useState(true)
+  const [rows, setRows] = useState(() => p.lines.map((l) => ({ id: l.ingredientId, qty: toBig(l.qty, unit(l.ingredientId)), back: '', expiry: '', noExpiry: false })))
   const [note, setNote] = useState('')
   const upd = (id: string, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  const back = (r: (typeof rows)[number]) => (r.back.trim() ? fromBig(r.back, unit(r.id)) : 0)
+  const returned = rows.filter((r) => back(r) !== 0)
+  // Аль бараа буцсан нь захиалгын тайлбарт үлдэнэ
+  const fullNote = note.trim() && returned.length ? `${note.trim()}. Буцаасан: ${returned.map((r) => `${ingredientName(s, r.id)} ${quantity(back(r), unit(r.id))}`).join(', ')}`.slice(0, 500) : note
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { qualityOk, note, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)), expiry: isDay(r.expiry) ? r.expiry : null })) }), onClose) }}>
-      <Table head={['Бараа', 'Ирсэн хэмжээ', 'Дуусах огноо']} rows={rows.map((r) => ({ key: r.id, cells: [ingredientName(s, r.id),
+    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { qualityOk: !returned.length, note: fullNote, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)) - back(r), expiry: !r.noExpiry && isDay(r.expiry) ? r.expiry : null, noExpiry: r.noExpiry })) }), onClose) }}>
+      <p className="muted">Чанар, шошго, гэрчилгээ шаардлага хангаагүйг «Буцаасан»-д бичнэ. Тэр хэмжээ агуулахад орохгүй, төлбөрт тооцогдохгүй.</p>
+      <Table head={['Бараа', 'Ирсэн', 'Үүнээс буцаасан', 'Дуусах огноо']} rows={rows.map((r) => ({ key: r.id, cells: [ingredientName(s, r.id),
         <span className="qty"><Num label={`${ingredientName(s, r.id)}: ирсэн`} value={r.qty} onChange={(v) => upd(r.id, { qty: v })} /> {bigUnit(unit(r.id))}</span>,
-        <input type="date" min={today} aria-label={`${ingredientName(s, r.id)}: дуусах огноо`} value={r.expiry} onChange={(e) => upd(r.id, { expiry: e.target.value })} />] }))} />
-      <label className="check"><input type="checkbox" checked={qualityOk} onChange={(e) => setQuality(e.target.checked)} /> Чанар, шошго, гэрчилгээ шаардлага хангасан</label>
-      <Field label="Тайлбар (дутуу, чанаргүй бол заавал)"><input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></Field>
+        <span className="qty"><Num label={`${ingredientName(s, r.id)}: буцаасан`} value={r.back} onChange={(v) => upd(r.id, { back: v })} /> {bigUnit(unit(r.id))}</span>,
+        <><input type="date" min={today} disabled={r.noExpiry} aria-label={`${ingredientName(s, r.id)}: дуусах огноо`} value={r.noExpiry ? '' : r.expiry} onChange={(e) => upd(r.id, { expiry: e.target.value })} />
+          <label className="check"><input type="checkbox" checked={r.noExpiry} onChange={(e) => upd(r.id, { noExpiry: e.target.checked })} /> Хугацаагүй</label></>] }))} />
+      <Field label="Тайлбар (дутуу, буцаасан бол заавал)"><input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></Field>
       <Err>{error}</Err>
       <div className="actions"><button className="primary">Агуулахад орлого авах</button><button type="button" onClick={onClose}>Болих</button></div>
     </form>

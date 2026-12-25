@@ -2,7 +2,7 @@
 import { log, require } from './access'
 import { addDays, weekStart, type Day } from './dates'
 import { fail, need } from './errors'
-import { kitchenNeed } from './kitchen'
+import { kitchenLine, kitchenNeed, onTheWay } from './kitchen'
 import { stockLine, usableQty } from './stock'
 import type { AppState, Command, Ingredient, ProductionOrder } from './types'
 
@@ -38,17 +38,20 @@ export function needAhead(s: AppState, today: Day) {
   }
 }
 
-export interface Level { min: number; max: number; /** Агуулахад ашиглаж болох, хоногоор бодох бараанд өнөөдөр олгохыг хассан */ free: number; /** Өнөөдөр гал тогоонд олгоогүй байгаа */ today: number }
+export interface Level { min: number; max: number; /** Агуулахад ашиглаж болох. Хоногоор бодох бараанд өнөөдөр олгохыг хасаж, маргаашид зориулж гал тогоонд аль хэдийн өгснийг нэмнэ */ free: number; /** Өнөөдөр гал тогоонд олгоогүй байгаа */ today: number }
 /** Бараа бүрийн хүчинтэй доод, дээд үлдэгдэл */
 export function stockLevels(s: AppState, today: Day): Map<string, Level> {
   const ahead = needAhead(s, today)
-  const give = new Map(kitchenNeed(s, today, today).map((x) => [x.ingredient.id, x.give]))
+  const need = new Map(kitchenNeed(s, today, today).map((x) => [x.ingredient.id, x]))
+  const coming = onTheWay(s)
   return new Map(s.ingredients.map((i) => {
-    const usable = usableQty(stockLine(s, i.id), today), out = give.get(i.id) ?? 0
+    const usable = usableQty(stockLine(s, i.id), today), out = need.get(i.id)?.give ?? 0
     if (!i.maxDays) return [i.id, { min: i.minStock, max: i.maxStock, free: usable, today: out }]
     const step = i.unit === 'ш' ? 1 : 100
     const level = (days: number) => Math.ceil(ahead.of(i.id, days) / step - 1e-6) * step + 0
-    return [i.id, { min: level(i.minDays), max: level(i.maxDays), free: usable - out, today: out }]
+    // Доод, дээд нь маргаашаас тоологддог тул өнөөдрийнхөөс илүү гарсныг дахин захиалахгүй
+    const spare = Math.max(0, Math.max(0, kitchenLine(s, i.id).qty) + (coming.get(i.id) ?? 0) - (need.get(i.id)?.required ?? 0))
+    return [i.id, { min: level(i.minDays), max: level(i.maxDays), free: usable - out + spare, today: out }]
   }))
 }
 
