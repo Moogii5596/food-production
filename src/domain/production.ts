@@ -1,9 +1,10 @@
 import { can, log, require } from './access'
+import { timeUb } from './dates'
 import { fail, need, nonNegative } from './errors'
 import { healthOf } from './inspection'
 import { requireOpen } from './kitchenDay'
 import { takeForOrder, useNorm, type StartInput } from './kitchen'
-import type { AppState, Command, Ctx, ProductionOrder, QualityCheck, ServeKind } from './types'
+import { shiftKinds, type AppState, type Command, type Ctx, type ProductionOrder, type QualityCheck, type ServeKind } from './types'
 
 /** Олгох хэм. Эх: MNS 4946:2019, 11.4; А/406, 8.3, 8.4. Зөрсөн газар хатууг нь авав. */
 export const serveLimits: Record<ServeKind, { min?: number; max?: number; text: string }> = {
@@ -65,13 +66,23 @@ export const canTaste = (s: AppState, userId: string) => can(s, userId, 'product
 /** Одоогийн хариуцагч, эсвэл эхлүүлж орцыг нь авсан хүн. Хариуцагчийг дараа нь сольсон ч хэвээр. */
 export const cooked = (s: AppState, o: ProductionOrder, userId: string) =>
   o.assigneeId === userId || s.kitchenMoves.some((m) => m.orderId === o.id && m.type === 'use' && m.by === userId)
+/** Яг одоо ээлжинд байгаа, энэ хоолыг хийгээгүй өөр ахлах байгаа эсэх. Ээлж бүртгээгүй бол байхгүйд тооцно. */
+function otherTaster(s: AppState, c: Pick<Ctx, 'userId' | 'today' | 'now'>, o: ProductionOrder) {
+  const hour = Number(timeUb(c.now).slice(11, 13)), health = healthOf(s, c.today)
+  return s.shifts.some((x) => {
+    const { start, hours } = shiftKinds[x.kind]
+    // Ээлж дотор 1 цагийн завсарлагатай
+    return x.day === c.today && hour >= start && hour < start + hours + 1 && x.employeeId !== c.userId
+      && canTaste(s, x.employeeId) && !cooked(s, o, x.employeeId) && health.get(x.employeeId)?.ok !== false
+  })
+}
 /** Олгохын өмнө амт, үнэр, өнгө, үзэмжийг шалгаж зөвшөөрнө. Эх: А/406, 9.2 */
 export const checkQuality = (id: string, ok: boolean, note: string): Command => (s, c) => {
   require(s, c, 'production', 'edit')
   const o = findOrder(s, id)
   if (o.status !== 'started' && o.status !== 'done') fail('Хийж эхлээгүй хоолыг шалгахгүй')
   if (!canTaste(s, c.userId)) fail('Чанарыг ахлах шалгана')
-  if (cooked(s, o, c.userId)) fail('Хийсэн, эхлүүлсэн хүн өөрөө зөвшөөрөхгүй. Өөр хүн амсана')
+  if (cooked(s, o, c.userId) && otherTaster(s, c, o)) fail('Ээлжинд өөр ахлах байгаа тул өөрөө зөвшөөрөхгүй. Тэр хүн амсана')
   if (!ok && !note.trim()) fail('Юу болохгүй байгааг бичнэ үү')
   const x: QualityCheck = { id: c.id(), at: c.now, day: c.today, orderId: id, ok, note: note.trim() || null, by: c.userId }
   return log({ ...s, qualityChecks: [...s.qualityChecks, x] }, c, `Чанарын шалгалт ${label(s, o)}: ${ok ? 'зөвшөөрөв' : `зөвшөөрөөгүй, ${note.trim()}`}`)

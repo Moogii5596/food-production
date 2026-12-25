@@ -72,13 +72,13 @@ function Quality({ o }: { o: ProductionOrder }) {
   const { error, act } = useRun()
   const [note, setNote] = useState<string | null>(null)
   const last = qualityOf(s, o.id)
-  if (last?.ok) return <p className="ok">✓ Чанар зөвшөөрсөн: {personName(s, last.by)}, {timeUb(last.at)}</p>
+  if (last?.ok) return <p className="ok">✓ Чанар зөвшөөрсөн: {personName(s, last.by)}{cooked(s, o, last.by) && ' (өөрийн хийсэн хоол)'}, {timeUb(last.at)}</p>
   return (
     <div className="panel"><h2>Олгохын өмнөх чанар</h2>
       {last && <p className="note">Зөвшөөрөөгүй: {last.note} ({personName(s, last.by)}). Засаад дахин шалгуулна.</p>}
-      <p className="muted">Амт, үнэр, өнгө, үзэмжийг ахлах шалгана. Хийсэн, эхлүүлсэн хүн өөрөө зөвшөөрөхгүй. Зөвшөөрөөгүй хоолыг олгохгүй. А/406, 9.2</p>
+      <p className="muted">Амт, үнэр, өнгө, үзэмжийг ахлах шалгана. Хийсэн, эхлүүлсэн ахлах зөвхөн ээлжинд өөр ахлах байхгүй үед өөрөө зөвшөөрнө. Зөвшөөрөөгүй хоолыг олгохгүй. А/406, 9.2</p>
       <Err>{error}</Err>
-      {canTaste(s, userId) && !cooked(s, o, userId) && (note === null
+      {canTaste(s, userId) && (note === null
         ? <div className="actions"><button className="primary" onClick={() => act(checkQuality(o.id, true, ''))}>Амсаж, зөвшөөрсөн</button><button onClick={() => setNote('')}>Зөвшөөрөхгүй</button></div>
         : <form className="filters" onSubmit={(e) => { e.preventDefault(); act(checkQuality(o.id, false, note), () => setNote(null)) }}><input aria-label="Юу болохгүй байна" placeholder="Юу болохгүй байна?" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /><button className="primary">Бүртгэх</button><button type="button" onClick={() => setNote(null)}>Болих</button></form>)}
     </div>
