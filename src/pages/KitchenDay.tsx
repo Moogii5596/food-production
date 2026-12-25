@@ -1,16 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import { acceptHandover, closeDay, handOver, openDay } from '../commands'
 import { timeUb } from '../domain/dates'
-import { kitchenLine, kitchenNeed, openHandover } from '../domain/kitchen'
-import { activeDay, checkText, closeBlockers, dayChecks, handoverItems, notMade, type DayStep } from '../domain/kitchenDay'
+import { kitchenNeed, openHandover } from '../domain/kitchen'
+import { activeDay, checkText, closeBlockers, dayChecks, notMade, type DayStep } from '../domain/kitchenDay'
 import { moveCost } from '../domain/stock'
 import { recipeOf } from '../domain/production'
 import { dayResult } from '../domain/reports'
-import type { CheckAnswer, Ingredient, KitchenDay } from '../domain/types'
+import type { CheckAnswer, KitchenDay } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Confirm, Empty, Err, Field, fromBig, ingredientName, Num, personName, Stat, Table, Tag, toBig } from '../ui'
-import { Incoming } from './Kitchen'
+import { Confirm, Empty, Err, Field, ingredientName, personName, Stat, Table, Tag } from '../ui'
+import { Gone, Incoming } from './Kitchen'
 
 const go = (hash: string) => { location.hash = hash }
 type Answers = Record<string, boolean>
@@ -24,24 +24,6 @@ function Checklist({ step, value, onChange }: { step: DayStep; value: Answers; o
         <button type="button" className="no" aria-pressed={value[id] === false} onClick={() => onChange({ ...value, [id]: false })}>Үгүй</button></span></div></li>
     ))}</ul>
   )
-}
-
-/** Дансны тоо таарвал нэг товшино, үгүй бол бодит хэмжээг бичнэ */
-function useCount(items: Ingredient[]) {
-  const { s } = useStore()
-  const [text, setText] = useState<Record<string, string>>({})
-  const rows = items.map((i) => { const book = kitchenLine(s, i.id).qty; return { i, book, same: toBig(Math.max(0, book), i.unit) } })
-  const filled = rows.filter((r) => text[r.i.id]?.trim())
-  const lines = filled.map((r) => ({ ingredientId: r.i.id, qty: r.book >= 0 && text[r.i.id] === r.same ? r.book : fromBig(text[r.i.id]!, r.i.unit) }))
-  const table = (
-    <Table head={['Бараа', 'Байх ёстой', 'Тоолсон', 'Зөрүү']} rows={rows.map((r) => {
-      const v = text[r.i.id] ?? '', diff = fromBig(v, r.i.unit) - r.book
-      return { key: r.i.id, cells: [r.i.name, r.book < 0 ? <Tag tone="bad">! данс зөрсөн</Tag> : quantity(r.book, r.i.unit),
-        <span className="qty"><Num label={`${r.i.name}: тоолсон`} value={v} onChange={(x) => setText({ ...text, [r.i.id]: x })} /> {bigUnit(r.i.unit)} {r.book >= 0 && <button type="button" aria-label={`${r.i.name}: таарна`} aria-pressed={v === r.same} onClick={() => setText({ ...text, [r.i.id]: r.same })}>Таарна</button>}</span>,
-        Number.isFinite(diff) ? (Math.abs(diff) > 0.5 && v !== r.same ? <b>{diff > 0 ? '+' : '−'}{quantity(Math.abs(diff), r.i.unit)}</b> : '✓') : '–'] }
-    })} />
-  )
-  return { table, lines, left: rows.length - filled.length, total: rows.length }
 }
 
 function Flow({ x, handed }: { x: KitchenDay | null; handed: 'no' | 'wait' | 'yes' }) {
@@ -61,10 +43,12 @@ export function Today() {
   const waiting = openHandover(s)
   const slips = s.kitchenSlips.filter((y) => y.status === 'sent')
   const need = kitchenNeed(s, today, today).filter((y) => y.give)
+  const have = kitchenNeed(s, today, today).filter((y) => y.have)
   const goods = <>
     {slips.map((y) => <Incoming key={y.id} x={y} />)}
     {need.length > 0 ? <div className="panel"><h2>Агуулахаас авах <small className="inline">{need.length} бараа</small></h2><ul className="goods">{need.map((y) => <li key={y.ingredient.id}><span>{y.ingredient.name}</span><b>{quantity(y.give, y.ingredient.unit)}</b></li>)}</ul><p className="muted">Энэ жагсаалт няравт харагдаж байгаа. Олгомогц энд хүлээж авна.</p></div>
       : slips.length === 0 && <p className="ok">✓ Өнөөдрийн орц гал тогоонд бэлэн.</p>}
+    {have.length > 0 && <details className="panel"><summary>Гал тогоонд байгаа гэж тооцсон: {have.length} бараа</summary><ul className="goods">{have.map((y) => <li key={y.ingredient.id}><span>{y.ingredient.name} <b>{quantity(y.have, y.ingredient.unit)}</b></span>{edit && <Gone id={y.ingredient.id} />}</li>)}</ul></details>}
   </>
   if (!now && (!last || again)) return <><Flow x={null} handed="no" /><h2>1. Материалаа авах</h2>{goods}{edit ? <Open again={!!last} /> : <Empty>Өдрийн нээлт хийгдээгүй байна.</Empty>}</>
   if (!now) return (
@@ -79,7 +63,6 @@ export function Today() {
       {now.day < today && <p className="note">{now.day}-ны өдрийн хаалт хийгдээгүй байна. Хаасны дараа өнөөдрийг нээнэ.</p>}
       <p className="muted">Нээсэн: {personName(s, now.openedBy)}, {timeUb(now.openedAt)}</p>
       {waiting && <section className="panel incoming"><div className="head"><h2>Ээлж хүлээж авах</h2><span className="muted">{personName(s, waiting.by)}, {timeUb(waiting.at)}</span></div>
-        <ul className="goods">{waiting.lines.map((l) => <li key={l.ingredientId}><span>{ingredientName(s, l.ingredientId)}</span><b>{quantity(l.counted, s.ingredients.find((i) => i.id === l.ingredientId)!.unit)}</b></li>)}</ul>
         <Failed checks={waiting.checks} />{waiting.note && <p>{waiting.note}</p>}
         {edit && waiting.by !== userId ? <button className="primary" onClick={() => act(acceptHandover(waiting.id))}>Ээлж хүлээж авлаа</button> : <p className="muted">Дараагийн ээлжийн хүн өөрийн эрхээр орж хүлээж авна.</p>}</section>}
       <Err>{error}</Err>
@@ -112,8 +95,6 @@ const Back = ({ children }: { children: ReactNode }) => <><p><a href="#kitchen">
 export function HandOver() {
   const { s } = useStore()
   const { error, act } = useRun()
-  const items = handoverItems(s)
-  const count = useCount(items.map((id) => s.ingredients.find((i) => i.id === id)!))
   const [answers, setAnswers] = useState<Answers>({})
   const [note, setNote] = useState('')
   if (!activeDay(s)) return <Back><Empty>Өдрийн нээлт хийгдээгүй байна.</Empty></Back>
@@ -121,13 +102,10 @@ export function HandOver() {
     <Back>
       <h2>Ээлж хүлээлцэх</h2>
       {s.kitchenSlips.some((x) => x.status === 'sent') && <p className="note">Агуулахаас ирсэн барааг <a href="#kitchen">хүлээж аваагүй</a> байна.</p>}
-      <h3>1. Хөнгөн тооллого: {count.total} гол бараа</h3>
-      {count.total ? count.table : <p className="muted">Тоолох гол бараа алга.</p>}
-      <h3>2. Чеклист</h3>
       <Checklist step="shift" value={answers} onChange={setAnswers} />
       <Field label="Дараагийн ээлжид хэлэх зүйл"><input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
       <Err>{error}</Err>
-      <div className="actions sticky"><button className="primary" onClick={() => act(handOver(count.lines, toChecks(answers), note), () => go('kitchen'))}>Ээлжээ хүлээлгэх{count.left > 0 && ` (${count.left} тоолоогүй)`}</button></div>
+      <div className="actions sticky"><button className="primary" onClick={() => act(handOver(toChecks(answers), note), () => go('kitchen'))}>Ээлжээ хүлээлгэх</button></div>
     </Back>
   )
 }
@@ -135,7 +113,6 @@ export function HandOver() {
 export function Close() {
   const { s } = useStore()
   const { error, act } = useRun()
-  const count = useCount(s.ingredients.filter((i) => kitchenLine(s, i.id).qty))
   const [answers, setAnswers] = useState<Answers>({})
   const [note, setNote] = useState('')
   const x = activeDay(s)
@@ -147,13 +124,10 @@ export function Close() {
       {blockers.length > 0 && <div className="note">{blockers.map((b) => <p key={b.href}><a href={b.href}>{b.text}</a></p>)}Эхлээд эдгээрийг дуусгана.</div>}
       {left.length > 0 && <p className="note">Хийгээгүй хоол: {left.map((o) => recipeOf(s, o).name).join(', ')}. Хаахад цуцлагдана, шалтгааныг тайлбарт бичнэ.</p>}
       {s.kitchenSlips.some((y) => y.status === 'sent') && <p className="note">Агуулахаас ирсэн барааг <a href="#kitchen">хүлээж аваагүй</a> байна. Гал тогоонд ирсэн бол эхлээд хүлээж авна.</p>}
-      <h3>1. Тооллого: {count.total} бараа</h3>
-      {count.total ? count.table : <p className="muted">Гал тогоонд бараа алга.</p>}
-      <h3>2. Чеклист</h3>
       <Checklist step="close" value={answers} onChange={setAnswers} />
       <Field label={left.length ? 'Хийгээгүй шалтгаан, тайлбар' : 'Тайлбар'}><input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></Field>
       <Err>{error}</Err>
-      {blockers.length === 0 && <div className="actions sticky"><Confirm className="primary" label={`Өдрийг хаах${count.left ? ` (${count.left} тоолоогүй)` : ''}`} ask={count.left ? `${count.left} бараа тоолоогүй: зарцуулалт нь нормоор үлдэнэ.` : 'Дараа нь засахгүй.'} onYes={() => act(closeDay(count.lines, toChecks(answers), note), () => go(`kitchen-${x.day}`))} /></div>}
+      {blockers.length === 0 && <div className="actions sticky"><Confirm className="primary" label="Өдрийг хаах" ask="Дараа нь засахгүй." onYes={() => act(closeDay(toChecks(answers), note), () => go(`kitchen-${x.day}`))} /></div>}
     </Back>
   )
 }
@@ -164,7 +138,7 @@ export function DayReport({ day }: { day: string }) {
   const prices = allow('norms', 'view') || allow('reports', 'view')
   const r = dayResult(s, day)
   const days = s.kitchenDays.filter((x) => x.day === day), shifts = s.kitchenCounts.filter((x) => x.kind === 'shift' && x.day === day)
-  const closed = days.length > 0 && days.every((x) => x.closedAt), uncounted = days.at(-1)?.uncounted ?? 0
+  const closed = days.length > 0 && days.every((x) => x.closedAt)
   return (
     <section>
       <h2>{day} <small className="inline">{closed ? 'хаасан' : 'хаагаагүй, урьдчилсан дүн'}</small></h2>
@@ -174,12 +148,12 @@ export function DayReport({ day }: { day: string }) {
         {prices && <Stat name="Зарцуулалт" value={money(r.cost)} note="амтлагчийн хувьтай" />}
         {prices && <Stat name="Порцын өртөг" value={r.perPortion ? money(r.perPortion) : '–'} note={`төсөв ${money(s.settings.budgetPerPortion)}`} tone={r.perPortion && r.perPortion > s.settings.budgetPerPortion ? 'bad' : undefined} />}
       </div>
-      {uncounted > 0 && <p className="note">{uncounted} бараа тоолоогүй хаасан. Тэдгээрийн зарцуулалт нормоор тооцогдсон.</p>}
       <h3>Үйлдвэрлэл</h3>
       <Table empty="Хоол алга." head={['Хоол', 'Төлөвлөсөн', 'Хийсэн', 'Гарсан', 'Хаясан']} rows={r.dishes.map((o) => ({ key: o.id, cells: [<>{recipeOf(s, o).name}<small>{o.meal}{o.status === 'cancelled' && ` · хийгээгүй: ${o.shortNote}`}</small></>, o.portions, o.made ?? '–', o.served ?? '–', o.made === null ? '–' : o.made - o.served!] }))} />
       <h3>Орцын зарцуулалт</h3>
-      <Table limit={30} empty="Дууссан хоол алга." head={['Орц', 'Нормоор', 'Бодит', 'Зөрүү', ...(prices ? ['Зөрүү, ₮'] : [])]} rows={r.usage.map((l) => ({ key: l.ingredient.id, cells: [l.ingredient.name, quantity(l.norm, l.ingredient.unit), <b>{quantity(l.actual, l.ingredient.unit)}</b>,
+      <Table limit={30} empty="Дууссан хоол алга." head={['Орц', 'Агуулахаас авсан', 'Нормоор', 'Зөрүү', ...(prices ? ['Зөрүү, ₮'] : [])]} rows={r.usage.map((l) => ({ key: l.ingredient.id, cells: [l.ingredient.name, quantity(l.issued, l.ingredient.unit), <b>{quantity(l.norm, l.ingredient.unit)}</b>,
         Math.abs(l.diff) < 0.5 ? '–' : `${l.diff > 0 ? '+' : '−'}${quantity(Math.abs(l.diff), l.ingredient.unit)}`, ...(prices ? [Math.abs(l.diffCost) < 1 ? '–' : money(l.diffCost)] : [])] }))} />
+      <p className="muted">Зарцуулалт нормоор бодогдоно. Зөрүү = тооллого, «Байхгүй» гэж тэмдэглэсэн, эсвэл илүү гарсан бараа.</p>
       {r.writeOffs.length > 0 && <><h3>Актласан</h3><Table head={['Бараа', 'Хэмжээ', 'Шалтгаан', ...(prices ? ['Дүн'] : [])]} rows={r.writeOffs.map((m) => ({ key: m.id, cells: [ingredientName(s, m.ingredientId), quantity(-m.qty, s.ingredients.find((i) => i.id === m.ingredientId)!.unit), m.reason, ...(prices ? [money(-moveCost(s, m))] : [])] }))} /></>}
       {days.length > 0 && <><h3>Ээлж</h3><div className="panel">
         {days.map((x) => <div key={x.id}><p>Нээсэн: <b>{personName(s, x.openedBy)}</b>, {timeUb(x.openedAt)}{x.openNote && `. ${x.openNote}`}</p><Failed checks={x.openChecks} /></div>)}

@@ -2,9 +2,8 @@
 import { log, require } from './access'
 import type { Day } from './dates'
 import { fail, need } from './errors'
-import { countRows, kitchenOf, openHandover } from './kitchen'
-import type { QtyLine } from './stock'
-import type { AppState, CheckAnswer, Command, KitchenDay, ProductionOrder } from './types'
+import { openHandover } from './kitchen'
+import type { AppState, CheckAnswer, Command, KitchenCount, KitchenDay, ProductionOrder } from './types'
 
 /** Чеклистийн санал. Дугаар нь бүртгэлд үлддэг тул өөр асуултад дахин хэрэглэхгүй. */
 export const dayChecks = {
@@ -63,23 +62,11 @@ export const openDay = (checks: readonly CheckAnswer[], note: string): Command =
   return log({ ...s, kitchenDays: [...s.kitchenDays, x] }, c, `Гал тогооны өдөр ${again ? 'дахин ' : ''}нээв: ${c.today}`)
 }
 
-/** Ээлж хүлээлцэхэд заавал тоолох цөөн бараа: мах, мөн үлдсэн хоолонд орох хамгийн их хэмжээтэй нь */
-export const lightCountSize = 8
-export function handoverItems(s: AppState): string[] {
-  const day = activeDay(s)?.day
-  const need = new Map<string, number>()
-  for (const o of s.orders) if (o.status === 'planned' && o.day === day) for (const n of o.norm) need.set(n.ingredientId, (need.get(n.ingredientId) ?? 0) + n.gross * o.portions)
-  const stock = kitchenOf(s.kitchenMoves)
-  return s.ingredients.filter((i) => (stock.get(i.id)?.qty ?? 0) && (i.group === 'Мах' || need.has(i.id)))
-    .sort((a, b) => Number(b.group === 'Мах') - Number(a.group === 'Мах') || (need.get(b.id) ?? 0) - (need.get(a.id) ?? 0)).slice(0, lightCountSize).map((i) => i.id)
-}
-export const handOver = (lines: readonly QtyLine[], checks: readonly CheckAnswer[], note: string): Command => (s, c) => {
+/** Ээлж хүлээлгэх: чеклист, дараагийн ээлжид хэлэх зүйл. Бараа тоолохгүй. */
+export const handOver = (checks: readonly CheckAnswer[], note: string): Command => (s, c) => {
   require(s, c, 'production', 'edit')
-  const x = active(s)
-  const left = handoverItems(s).filter((id) => !lines.some((l) => l.ingredientId === id)).length
-  if (left) fail(`${left} бараа тоолоогүй байна`)
-  const { state, off } = countRows(s, c, 'shift', lines, x.day, answered('shift', checks, note), note)
-  return log(state, c, `Гал тогооны ээлж хүлээлгэв: ${lines.length} бараа, ${off} зөрүүтэй`)
+  const x: KitchenCount = { id: c.id(), at: c.now, day: active(s).day, by: c.userId, kind: 'shift', lines: [], acceptedBy: null, acceptedAt: null, checks: answered('shift', checks, note), note: note.trim() || null }
+  return log({ ...s, kitchenCounts: [...s.kitchenCounts, x] }, c, 'Гал тогооны ээлж хүлээлгэв')
 }
 
 /** Хаахад саад болох зүйл. Хоосон бол хааж болно. */
@@ -95,8 +82,8 @@ export function closeBlockers(s: AppState): { text: string; href: string }[] {
 /** Энэ өдрийн эхлээгүй үлдсэн хоол */
 export const notMade = (s: AppState, day: Day): ProductionOrder[] => s.orders.filter((o) => o.status === 'planned' && o.day <= day)
 
-/** Хаалт: бүрэн тооллого + чеклист. Эхлээгүй хоолыг шалтгаантай нь цуцална. Дүнг бүртгэлээс бодно (`dayResult`). */
-export const closeDay = (lines: readonly QtyLine[], checks: readonly CheckAnswer[], note: string): Command => (s, c) => {
+/** Хаалт: чеклист. Эхлээгүй хоолыг шалтгаантай нь цуцална. Дүнг бүртгэлээс бодно (`dayResult`). */
+export const closeDay = (checks: readonly CheckAnswer[], note: string): Command => (s, c) => {
   require(s, c, 'production', 'edit')
   const x = active(s)
   const [blocked] = closeBlockers(s)
@@ -104,12 +91,9 @@ export const closeDay = (lines: readonly QtyLine[], checks: readonly CheckAnswer
   const skipped = new Set(notMade(s, x.day).map((o) => o.id))
   if (skipped.size && !note.trim()) fail(`${skipped.size} хоол хийгээгүй шалтгаанаа бичнэ үү`)
   const closeChecks = answered('close', checks, note)
-  const counted = new Set(lines.map((l) => l.ingredientId))
-  const uncounted = [...kitchenOf(s.kitchenMoves)].filter(([id, l]) => l.qty && !counted.has(id)).length
-  const { state, off } = countRows(s, c, 'day', lines, x.day, [], note)
-  const next: KitchenDay = { ...x, closedBy: c.userId, closedAt: c.now, closeChecks, closeNote: note.trim() || null, uncounted }
+  const next: KitchenDay = { ...x, closedBy: c.userId, closedAt: c.now, closeChecks, closeNote: note.trim() || null }
   return log({
-    ...state, kitchenDays: s.kitchenDays.map((y) => (y === x ? next : y)),
+    ...s, kitchenDays: s.kitchenDays.map((y) => (y === x ? next : y)),
     orders: skipped.size ? s.orders.map((o) => (skipped.has(o.id) ? { ...o, status: 'cancelled', shortNote: note.trim() } : o)) : s.orders,
-  }, c, `Гал тогооны өдөр хаав: ${x.day}, ${lines.length} бараа тоолсон, ${off} зөрүүтэй${uncounted ? `, ${uncounted} тоолоогүй` : ''}${skipped.size ? `, ${skipped.size} хоол хийгээгүй` : ''}`)
+  }, c, `Гал тогооны өдөр хаав: ${x.day}${skipped.size ? `, ${skipped.size} хоол хийгээгүй` : ''}`)
 }

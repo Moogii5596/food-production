@@ -1,14 +1,14 @@
-// Гал тогооны өөрийн үлдэгдэл: нярав олгоно → гал тогоо хүлээж авна → хоол эхлэхэд нормоор хасагдана → өдрийн эцэст, ээлж солиход тоолно.
+// Гал тогооны өөрийн үлдэгдэл: нярав олгоно → гал тогоо хүлээж авна → хоол эхлэхэд нормоор хасагдана. Өдөр бүр тоолдоггүй: данс зөрвөл хэрэг болсон үед нь «байгаа», «байхгүй» гэж засаж, 15 хоногт нэг бүрэн тоолно.
 import { log, require } from './access'
 import type { Day } from './dates'
 import { fail, need, nonNegative, positive } from './errors'
 import { cleanLines, move, stockLine, usableQty, type QtyLine } from './stock'
-import type { AppState, CheckAnswer, Command, Ctx, KitchenCount, KitchenMove, KitchenSlip, ProductionOrder } from './types'
+import type { AppState, Command, Ctx, KitchenCount, KitchenMove, KitchenSlip, ProductionOrder } from './types'
 
 const EPS = 1e-6
 export interface KitchenLine { qty: number; avgCost: number }
 const cache = new WeakMap<readonly KitchenMove[], Map<string, KitchenLine>>()
-/** Үлдэгдэл = хөдөлгөөний нийлбэр. Хасах гарвал хүлээж авалт бүртгээгүй гэсэн үг; тооллого засна. */
+/** Үлдэгдэл = хөдөлгөөний нийлбэр. Хасах гарвал хүлээж авалт бүртгээгүй гэсэн үг; дараагийн хоол эхлэхэд засагдана. */
 export function kitchenOf(moves: readonly KitchenMove[]): Map<string, KitchenLine> {
   const hit = cache.get(moves)
   if (hit) return hit
@@ -157,26 +157,39 @@ export const returnToStock = (lines: readonly QtyLine[]): Command => (s, c) => {
   }, c, `Гал тогооноос буцаав: ${rows.length} бараа`)
 }
 
-/** Тооллого. Зөрүү нь нормоос илүү, дутуу хэрэглэсэн хэмжээ. `day`: шөнө дундаас хойш хаасан ч тухайн өдөрт нь бүртгэнэ. */
-export function countRows(s: AppState, c: Ctx, kind: KitchenCount['kind'], lines: readonly QtyLine[], day: Day, checks: CheckAnswer[], note: string) {
+/** Дансаар байгаа ч гал тогоонд үнэндээ байхгүй. Нормоос илүү зарцуулсан гэж бүртгэж, хэрэгцээ няравт шинээр гарна. */
+export const kitchenGone = (ingredientId: string): Command => (s, c) => {
+  require(s, c, 'production', 'edit')
+  const line = kitchenLine(s, ingredientId), name = nameOf(s, ingredientId)
+  if (line.qty <= EPS) fail(`«${name}» дансаар ч байхгүй байна`)
+  const m = kitchenMove(c, { type: 'count', ingredientId, qty: -line.qty, unitCost: line.avgCost, reason: 'Дансаар байсан ч гал тогоонд байхгүй' })
+  return log({ ...s, kitchenMoves: [...s.kitchenMoves, m] }, c, `Гал тогоонд байхгүй: «${name}»`)
+}
+/** Сард 2 удаагийн тооллого. Зөрүү нь нормоос илүү, дутуу хэрэглэсэн хэмжээ. */
+export const countEveryDays = 15
+export const countKitchen = (lines: readonly QtyLine[]): Command => (s, c) => {
+  require(s, c, 'production', 'edit')
+  if (!lines.length) fail('Тоолсон бараа алга')
   if (new Set(lines.map((l) => l.ingredientId)).size !== lines.length) fail('Нэг бараа хоёр удаа орсон байна')
   const rows = lines.map((l) => {
     nonNegative(l.qty, nameOf(s, l.ingredientId))
     return { ingredientId: l.ingredientId, book: kitchenLine(s, l.ingredientId).qty, counted: l.qty }
   })
-  const moves = rows.filter((r) => Math.abs(r.counted - r.book) > EPS).map((r) => ({ ...kitchenMove(c, {
+  const moves = rows.filter((r) => Math.abs(r.counted - r.book) > EPS).map((r) => kitchenMove(c, {
     type: 'count', ingredientId: r.ingredientId, qty: r.counted - r.book, reason: 'Тооллогын зөрүү',
     unitCost: kitchenLine(s, r.ingredientId).avgCost || s.ingredients.find((i) => i.id === r.ingredientId)!.pricePerBase,
-  }), day }))
-  const x: KitchenCount = { id: c.id(), at: c.now, day, by: c.userId, kind, lines: rows, acceptedBy: null, acceptedAt: null, checks, note: note.trim() || null }
-  return { state: { ...s, kitchenMoves: moves.length ? [...s.kitchenMoves, ...moves] : s.kitchenMoves, kitchenCounts: [...s.kitchenCounts, x] }, off: moves.length }
+  }))
+  const x: KitchenCount = { id: c.id(), at: c.now, day: c.today, by: c.userId, kind: 'day', lines: rows, acceptedBy: null, acceptedAt: null, checks: [], note: null }
+  return log({ ...s, kitchenMoves: moves.length ? [...s.kitchenMoves, ...moves] : s.kitchenMoves, kitchenCounts: [...s.kitchenCounts, x] }, c, `Гал тогооны тооллого: ${rows.length} бараа, ${moves.length} зөрүүтэй`)
 }
-/** Дараагийн ээлж хүлээж аваагүй хамгийн сүүлийн тооллого */
-export const openHandover = (s: AppState) => { const x = s.kitchenCounts.at(-1); return x?.kind === 'shift' && !x.acceptedBy ? x : null }
+export const fullCounts = (s: AppState) => s.kitchenCounts.filter((x) => x.kind === 'day')
+
+/** Дараагийн ээлж хүлээж аваагүй хамгийн сүүлийн хүлээлцэлт */
+export const openHandover = (s: AppState) => { const x = s.kitchenCounts.filter((y) => y.kind === 'shift').at(-1); return x && !x.acceptedBy ? x : null }
 export const acceptHandover = (id: string): Command => (s, c) => {
   require(s, c, 'production', 'edit')
   const x = openHandover(s)
-  if (!x || x.id !== id) return fail('Энэ ээлжийг хүлээж авсан эсвэл дахин тоолсон байна')
-  if (x.by === c.userId) fail('Тоолсон хүн өөрөө хүлээж авахгүй')
+  if (!x || x.id !== id) return fail('Энэ ээлжийг хүлээж авсан эсвэл дахин хүлээлгэсэн байна')
+  if (x.by === c.userId) fail('Хүлээлгэсэн хүн өөрөө хүлээж авахгүй')
   return log({ ...s, kitchenCounts: s.kitchenCounts.map((y) => (y === x ? { ...x, acceptedBy: c.userId, acceptedAt: c.now } : y)) }, c, 'Гал тогооны ээлж хүлээн авав')
 }

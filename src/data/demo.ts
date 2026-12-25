@@ -3,7 +3,7 @@ import { addDays, dayRange, weekday, weekStart, type Day } from '../domain/dates
 import * as facility from '../domain/facility'
 import * as hygiene from '../domain/hygiene'
 import * as kitchen from '../domain/kitchen'
-import { activeDay, closeDay, dayChecks, handoverItems, handOver, openDay, type DayStep } from '../domain/kitchenDay'
+import { activeDay, closeDay, dayChecks, handOver, openDay, type DayStep } from '../domain/kitchenDay'
 import * as menu from '../domain/menu'
 import * as production from '../domain/production'
 import * as purchasing from '../domain/purchasing'
@@ -99,6 +99,8 @@ export function demoState(today: Day): AppState {
 
     // Нээлт: нярав өглөө орцыг олгож, гал тогоо хүлээж аваад өдрөө нээнэ. Өнөөдөр хараахан нээгээгүй, бараа хүлээгдэж байна.
     const cooking = s.orders.some((o) => o.day === day && o.status === 'planned')
+    // Үхрийн мах нормоос илүү зарцуулагддаг жишээ: дансаар үлдсэн нь өглөө байхгүй
+    for (const x of kitchen.kitchenNeed(s, day, day)) if (x.have && x.ingredient.name.startsWith('Үхрийн')) at(day, 5.8, user.lead, kitchen.kitchenGone(x.ingredient.id))
     const goods = kitchen.kitchenNeed(s, day, day)
     if (goods.some((x) => x.give)) {
       at(day, 6, user.keeper, kitchen.sendToKitchen(goods.map((x) => {
@@ -115,8 +117,7 @@ export function demoState(today: Day): AppState {
       at(day, 6, user.chef, production.assignOrder(o.id, cook))
       if (day === today) continue
       if (evening) {
-        // Өдрийн ээлж оройн ээлжид: гол бараа таарсан
-        at(day, 14, user.lead, handOver(handoverItems(s).map((id) => ({ ingredientId: id, qty: Math.max(0, kitchen.kitchenLine(s, id).qty) })), allYes('shift'), ''))
+        at(day, 14, user.lead, handOver(allYes('shift'), ''))
         at(day, 14.2, 'demo-5', kitchen.acceptHandover(s.kitchenCounts.at(-1)!.id))
       }
       at(day, evening ? 15 : 8, cook, production.startOrder(o.id, { present: kitchen.shortagesOf(s, o).map((x) => x.ingredientId), missing: [], note: '' }))
@@ -132,19 +133,15 @@ export function demoState(today: Day): AppState {
     at(day, 9, user.keeper, (x, c) => purchasing.autoOrder(x, c))
     if (day !== today) for (const p of s.purchases.filter((x) => x.status === 'draft')) at(day, 16, user.manager, purchasing.approvePurchase(p.id, purchasing.purchaseTotal(s, p)))
     for (const p of s.purchases.filter((x) => x.status === 'received' && x.receivedDay! <= addDays(day, -5))) at(day, 17, user.accountant, purchasing.payPurchase(p.id))
-    // Өдрийн хаалт: үхрийн мах нормоос илүү зарцуулагддаг жишээ
-    if (activeDay(s)) {
-      const lines = [...kitchen.kitchenOf(s.kitchenMoves)].filter(([, l]) => l.qty > 0).map(([ingredientId, l]) => {
-        const { name, unit } = unitOf(ingredientId)
-        return { ingredientId, qty: Math.round((l.qty * (name.startsWith('Үхрийн') ? 0.2 : 0.75 + rnd() * 0.25)) / (unit === 'ш' ? 1 : 10)) * (unit === 'ш' ? 1 : 10) }
-      })
-      at(day, 21, 'demo-5', closeDay(lines, allYes('close'), ''))
-    }
+    if (activeDay(s)) at(day, 21, 'demo-5', closeDay(allYes('close'), ''))
     if (day === addDays(thisWeek, -4)) {
       const cabbage = s.ingredients.find((i) => i.name === 'Байцаа')!
       if (stock.stockLine(s, cabbage.id).qty >= 2000) at(day, 17, user.keeper, stock.writeOff(cabbage.id, 2000, 'Ялзарсан'))
     }
-    if (wd === 6 && day >= firstWeek && day !== today) {
+    // Сард 2 удаагийн тооллого: гал тогоо, агуулах нэг өдөр
+    if (day === addDays(today, -16) || day === addDays(today, -2)) {
+      const kitchenLines = [...kitchen.kitchenOf(s.kitchenMoves)].filter(([, l]) => l.qty > 0).map(([ingredientId, l]) => ({ ingredientId, qty: Math.round(l.qty * (0.5 + rnd() * 0.5)) }))
+      if (kitchenLines.length) at(day, 20.5, 'demo-5', kitchen.countKitchen(kitchenLines))
       const lines = [...stock.stockOf(s.moves)].map(([ingredientId, l]) => ({ ingredientId, qty: Math.round(l.qty * (unitOf(ingredientId).name.startsWith('Үхрийн') ? 0.97 : 1)) }))
       at(day, 20, user.keeper, stock.recordCount(lines))
     }

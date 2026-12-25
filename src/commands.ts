@@ -85,9 +85,11 @@ const table = {
   returnToStock: cmd(kitchen.returnToStock, lines),
   acceptSlip: cmd(kitchen.acceptSlip, id, maybe(lines), text(300)),
   kitchenWriteOff: cmd(kitchen.kitchenWriteOff, id, num, text()),
+  countKitchen: cmd(kitchen.countKitchen, lines),
+  kitchenGone: cmd(kitchen.kitchenGone, id),
   openDay: cmd(kitchenDay.openDay, checks, text(500)),
-  handOver: cmd(kitchenDay.handOver, lines, checks, text(500)),
-  closeDay: cmd(kitchenDay.closeDay, lines, checks, text(500)),
+  handOver: cmd(kitchenDay.handOver, checks, text(500)),
+  closeDay: cmd(kitchenDay.closeDay, checks, text(500)),
   acceptHandover: cmd(kitchen.acceptHandover, id),
   saveSupplier: cmd(purchasing.saveSupplier, maybe(id), obj({ name: text(), phone: text(50) })),
   createPurchase: cmd(purchasing.createPurchase, obj({ supplierId: id, dueDay: day, lines: list(obj({ ingredientId: id, qty: num, price: num })) })),
@@ -130,7 +132,7 @@ export function parseCall(name: unknown, args: unknown): Command {
 export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
   saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
-  kitchenWriteOff, openDay, handOver, closeDay, acceptHandover, writeOff, recordCount,
+  kitchenWriteOff, countKitchen, kitchenGone, openDay, handOver, closeDay, acceptHandover, writeOff, recordCount,
   saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemp, takeSample, discardSample, completeDuty, saveDoc,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,
 } = commands

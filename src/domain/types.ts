@@ -114,7 +114,7 @@ export interface KitchenSlip {
   receivedAt: string | null
   note: string | null
 }
-export const kitchenMoveTypes = { receipt: 'Агуулахаас', use: 'Нормоор', return: 'Буцаасан', count: 'Тооллого', waste: 'Акт' } as const
+export const kitchenMoveTypes = { receipt: 'Агуулахаас', use: 'Нормоор', return: 'Буцаасан', count: 'Залруулга', waste: 'Акт' } as const
 export interface KitchenMove {
   id: string
   at: string
@@ -155,7 +155,7 @@ export interface KitchenDay {
   closedAt: string | null
   closeChecks: CheckAnswer[]
   closeNote: string | null
-  /** Хаахдаа тоолоогүй үлдээсэн бараа */
+  /** Хуучин: хаалтад тоолдог байсан үеийн талбар. Одоо үргэлж 0 */
   uncounted: number
 }
 

@@ -1,18 +1,18 @@
 import { useState } from 'react'
-import { acceptSlip, kitchenWriteOff } from '../commands'
-import { isDay, timeUb } from '../domain/dates'
-import { kitchenLine, kitchenNeed, kitchenOf } from '../domain/kitchen'
+import { acceptSlip, countKitchen, kitchenGone, kitchenWriteOff } from '../commands'
+import { addDays, isDay, timeUb } from '../domain/dates'
+import { countEveryDays, fullCounts, kitchenLine, kitchenNeed, kitchenOf } from '../domain/kitchen'
 import { kitchenMoveTypes, type KitchenSlip } from '../domain/types'
 import { quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Err, Field, fromBig, ingredientName, Modal, Num, personName, Table, Tabs, Tag, toBig } from '../ui'
+import { bigUnit, Confirm, Err, Field, fromBig, ingredientName, Modal, Num, personName, Table, Tabs, Tag, toBig } from '../ui'
 import { Close, DayReport, Days, HandOver, Today } from './KitchenDay'
 
-const tabs: [string, string][] = [['kitchen', 'Өнөөдөр'], ['kitchen-stock', 'Үлдэгдэл'], ['kitchen-days', 'Хаалтын дүн'], ['kitchen-moves', 'Хөдөлгөөн']]
+const tabs: [string, string][] = [['kitchen', 'Өнөөдөр'], ['kitchen-stock', 'Үлдэгдэл'], ['kitchen-days', 'Хаалтын дүн'], ['kitchen-count', 'Тооллого'], ['kitchen-moves', 'Хөдөлгөөн']]
 export function KitchenPages({ sub }: { sub: string }) {
   const { allow } = useStore()
   const edit = allow('production', 'edit')
-  const page = sub === 'stock' ? <Balance /> : sub === 'moves' ? <Moves /> : sub === 'days' ? <Days /> : isDay(sub) ? <DayReport day={sub} />
+  const page = sub === 'stock' ? <Balance /> : sub === 'moves' ? <Moves /> : sub === 'count' ? <Count /> : sub === 'days' ? <Days /> : isDay(sub) ? <DayReport day={sub} />
     : sub === 'handover' && edit ? <HandOver /> : sub === 'close' && edit ? <Close /> : <Today />
   return <><h1>Гал тогоо</h1><Tabs items={tabs} current={isDay(sub) ? 'kitchen-days' : sub === 'handover' || sub === 'close' || !sub ? 'kitchen' : `kitchen-${sub}`} />{page}</>
 }
@@ -28,13 +28,20 @@ function Balance() {
   return (
     <>
       <div className="head"><h2>Гал тогоонд байгаа</h2>{edit && <button onClick={() => setWriting(true)}>Актлах</button>}</div>
-      <Table empty="Гал тогоонд бараа бүртгэгдээгүй. Нярав олгоход энд гарна." head={['Бараа', 'Үлдэгдэл', 'Өнөөдөр хэрэгтэй']} rows={rows.map((r) => ({
-        key: r.i.id, cells: [<>{r.i.name} {r.qty < 0 ? <Tag tone="bad">! тоолж засна</Tag> : r.need > r.qty + 10 && <Tag tone="warn">дутуу</Tag>}</>, <b>{quantity(r.qty, r.i.unit)}</b>, r.need ? quantity(r.need, r.i.unit) : '–'],
+      <Table empty="Гал тогоонд бараа бүртгэгдээгүй. Нярав олгоход энд гарна." head={['Бараа', 'Үлдэгдэл', 'Өнөөдөр хэрэгтэй', ...(edit ? [''] : [])]} rows={rows.map((r) => ({
+        key: r.i.id, cells: [<>{r.i.name} {r.qty < 0 ? <Tag tone="bad">! данс зөрсөн</Tag> : r.need > r.qty + 10 && <Tag tone="warn">дутуу</Tag>}</>, <b>{quantity(r.qty, r.i.unit)}</b>, r.need ? quantity(r.need, r.i.unit) : '–', ...(edit ? [r.qty > 0 && <Gone id={r.i.id} />] : [])],
       }))} />
-      <p className="muted">Хоол эхлэхэд орц нормоор хасагдана. Ээлж хүлээлцэх, өдрийн хаалтын тооллогоор бодит хэмжээ болно.</p>
+      <p className="muted">Хоол эхлэхэд орц нормоор хасагдана. Дансаар байгаа ч үнэндээ байхгүй бол «Байхгүй» гэж дарна.</p>
       {writing && <Modal title="Гал тогооны барааг актлах" onClose={() => setWriting(false)}><WriteOff onClose={() => setWriting(false)} /></Modal>}
     </>
   )
+}
+
+/** Дансаар байгаа ч үнэндээ байхгүй бараа */
+export function Gone({ id }: { id: string }) {
+  const { s } = useStore()
+  const { error, act } = useRun()
+  return <><Confirm label="Байхгүй" ask={`${ingredientName(s, id)} гал тогоонд огт байхгүй юу?`} onYes={() => act(kitchenGone(id))} /><Err>{error}</Err></>
 }
 
 /** Няраваас ирсэн бараа: зөв бол нэг товшилт */
@@ -93,9 +100,35 @@ function WriteOff({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** 15 хоногт нэг: гал тогоонд байгаа бүх барааг тоолно */
+function Count() {
+  const { s, today, allow } = useStore()
+  const { error, act } = useRun()
+  const [counted, setCounted] = useState<Record<string, string>>({})
+  const [done, setDone] = useState(false)
+  const stock = kitchenOf(s.kitchenMoves), last = fullCounts(s).at(-1)
+  const rows = s.ingredients.filter((i) => stock.get(i.id)?.qty)
+  const lines = rows.filter((i) => counted[i.id]?.trim()).map((i) => ({ ingredientId: i.id, qty: fromBig(counted[i.id]!, i.unit) }))
+  const left = rows.length - lines.length
+  return (
+    <>
+      <p className="muted">{countEveryDays} хоногт нэг удаа, агуулахын тооллоготой нэг өдөр хийвэл хамгийн үнэн.{last ? ` Сүүлд: ${last.day}, ${personName(s, last.by)}. Дараагийнх: ${addDays(last.day, countEveryDays) < today ? 'хугацаа болсон' : addDays(last.day, countEveryDays)}.` : ' Одоогоор тоолоогүй.'}</p>
+      {done && <p role="status" className="ok">✓ Тооллого хадгалагдлаа. Зөрүүг «Тайлан» → «Норм ба бодит» дээр үзнэ.</p>}
+      {s.kitchenSlips.some((x) => x.status === 'sent') && <p className="note">Агуулахаас ирсэн барааг <a href="#kitchen">хүлээж аваагүй</a> байна. Эхлээд хүлээж авна.</p>}
+      <Table empty="Гал тогоонд бараа алга." head={['Бараа', 'Тоолсон', 'Дансаар', 'Зөрүү']} rows={rows.map((i) => {
+        const book = stock.get(i.id)!.qty, diff = fromBig(counted[i.id] ?? '', i.unit) - book
+        return { key: i.id, cells: [i.name, <span className="qty"><Num label={`${i.name}: тоолсон`} value={counted[i.id] ?? ''} onChange={(v) => { setDone(false); setCounted({ ...counted, [i.id]: v }) }} /> {bigUnit(i.unit)}</span>, quantity(book, i.unit),
+          Number.isFinite(diff) && Math.abs(diff) > 0.5 ? `${diff > 0 ? '+' : '−'}${quantity(Math.abs(diff), i.unit)}` : '–'] }
+      })} />
+      <Err>{error}</Err>
+      {allow('production', 'edit') && rows.length > 0 && <div className="actions sticky"><Confirm className="primary" label={`Тооллого хадгалах (${lines.length} / ${rows.length})`} ask={left ? `${left} бараа тоолоогүй: дансаараа үлдэнэ.` : 'Дансны үлдэгдэл тоолсонд таарна.'} onYes={() => act(countKitchen(lines), () => { setCounted({}); setDone(true) })} /></div>}
+    </>
+  )
+}
+
 function Moves() {
   const { s } = useStore()
   return <Table limit={50} head={['Бараа', 'Хэмжээ', 'Төрөл', 'Хэзээ', 'Хэн']} rows={[...s.kitchenMoves].reverse().map((m) => ({
-    key: m.id, cells: [<>{ingredientName(s, m.ingredientId)}{m.reason && m.type === 'waste' && <small>{m.reason}</small>}</>, <b>{m.qty > 0 ? '+' : '−'}{quantity(Math.abs(m.qty), s.ingredients.find((i) => i.id === m.ingredientId)!.unit)}</b>, kitchenMoveTypes[m.type], timeUb(m.at), personName(s, m.by)],
+    key: m.id, cells: [<>{ingredientName(s, m.ingredientId)}{m.reason && m.type !== 'use' && <small>{m.reason}</small>}</>, <b>{m.qty > 0 ? '+' : '−'}{quantity(Math.abs(m.qty), s.ingredients.find((i) => i.id === m.ingredientId)!.unit)}</b>, kitchenMoveTypes[m.type], timeUb(m.at), personName(s, m.by)],
   }))} />
 }

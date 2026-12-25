@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { addDays, dayRange, isDay } from '../domain/dates'
 import { facilityCost } from '../domain/facility'
+import { fullCounts } from '../domain/kitchen'
 import { fullName } from '../domain/names'
 import { dailyCost, hoursReport, hygieneReport, normVsActual, planVsMade, stockReport, summary, supplierReport, wasteReport } from '../domain/reports'
 import { Bars } from '../chart'
@@ -41,10 +42,12 @@ export function ReportsPage() {
     }
     if (n === 2) {
       const r = normVsActual(s, a, b)
+      const counts = fullCounts(s), last = counts.at(-1), before = counts.filter((x) => x.day < (last?.day ?? '')).at(-1)
       return <>
-        {r.provisional && <p className="note">Урьдчилсан: хугацааны төгсгөлд гал тогооны тооллого хийгээгүй.</p>}
-        <Table head={['Орц', 'Зөрүү', 'Зөрүү ₮', 'Нормоор', 'Бодит']} rows={r.lines.map((l) => ({ key: l.ingredient.id, className: (l.percent ?? 0) > 5 ? 'hot' : '', cells: [l.ingredient.name, <b>{l.percent === null ? '–' : signed(l.percent, pct(Math.abs(l.percent)))}</b>, signed(l.diffCost, money(Math.abs(l.diffCost))), quantity(l.norm, l.ingredient.unit), quantity(l.actual, l.ingredient.unit)] }))} />
-        <p className="muted">Бодит = норм ± гал тогооны тооллогын зөрүү. ₮ зөрүүд үнийн өөрчлөлт бас орно.</p></>
+        {!last || last.day < a ? <p className="note">Энэ хугацаанд гал тогоог тоолоогүй: зарцуулалт үндсэндээ нормоор.</p>
+          : <p>Гал тогоог сүүлд тоолсон: <b>{last.day}</b>. {before && <button onClick={() => { setFrom(addDays(before.day, 1)); setTo(last.day) }}>Хоёр тооллогын хооронд</button>}</p>}
+        <Table head={['Орц', 'Зөрүү', 'Зөрүү ₮', 'Авсан', 'Нормоор', 'Бодит']} rows={r.lines.map((l) => ({ key: l.ingredient.id, className: (l.percent ?? 0) > 5 ? 'hot' : '', cells: [<>{l.ingredient.name}{(l.percent ?? 0) > 5 && <small>Карт, порцыг шалгах: {r.dishes(l.ingredient.id).join(', ')}</small>}</>, <b>{l.percent === null ? '–' : signed(l.percent, pct(Math.abs(l.percent)))}</b>, signed(l.diffCost, money(Math.abs(l.diffCost))), quantity(l.issued, l.ingredient.unit), quantity(l.norm, l.ingredient.unit), quantity(l.actual, l.ingredient.unit)] }))} />
+        <p className="muted">Авсан = агуулахаас. Бодит = норм ± тооллогын зөрүү, «Байхгүй» гэж тэмдэглэсэн, илүү гарсан нь. ₮ зөрүүд үнийн өөрчлөлт бас орно.</p></>
     }
     if (n === 3) {
       const r = dailyCost(s, a, b)
@@ -79,7 +82,7 @@ function Summary({ from, to }: { from: string; to: string }) {
     ['Хүнсний нийт өртөг', money(r.cost)],
     ['Порцын өртөг', r.perPortion === null ? '–' : `${money(r.perPortion)} (төсөв ${money(s.settings.budgetPerPortion)})`],
     ['Төсвөөс', r.served ? `${money(Math.abs(r.cost - r.budget))} ${r.cost > r.budget ? 'хэтэрсэн' : 'хэмнэсэн'}` : '–'],
-    ['Нормоос зөрсөн', `${signed(r.normDiffCost, money(Math.abs(r.normDiffCost)))}${r.provisional ? ' (урьдчилсан)' : ''}`],
+    ['Нормоос зөрсөн', `${signed(r.normDiffCost, money(Math.abs(r.normDiffCost)))}`],
     ['Хамгийн их хэтэрсэн', r.topOver.map((l) => `${l.ingredient.name} +${money(l.diffCost)}`).join(', ') || '–'],
     ['Хаягдал', `${pct(r.wastePercent)}, ${money(r.wasteCost)}`],
     ['Нэг хүн-цагт', r.perHour === null ? '–' : `${r.perHour.toFixed(1)} порц`],

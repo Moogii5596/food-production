@@ -10,7 +10,6 @@ import { dayChecks, type DayStep } from '../src/domain/kitchenDay'
 import { purchaseTotal } from '../src/domain/purchasing'
 import { demoState } from '../src/data/demo'
 import { addDays, todayUb, weekStart } from '../src/domain/dates'
-import { handoverItems } from '../src/domain/kitchenDay'
 import { kitchenNeed } from '../src/domain/kitchen'
 import type { AppState } from '../src/domain/types'
 import * as cmd from '../src/commands'
@@ -179,11 +178,12 @@ describe('сервер дүрмийг өөрөө шалгана', () => {
     await okRun(cook.token, cmd.finishOrder(order.id, { made: 10, served: 9, wasteReason: 'Бусад', serveTemp: 70, tempAction: '' }))
     await load(srv.owner)
     expect(state(srv.owner).orders[0]).toMatchObject({ status: 'done', served: 9, doneBy: cook.employeeId })
-    await okRun(cook.token, cmd.handOver(handoverItems(state(cook.token)).concat(order.norm[0]!.ingredientId).filter((x, i, a) => a.indexOf(x) === i).map((ingredientId) => ({ ingredientId, qty: 0 })), yes('shift'), ''))
+    await okRun(cook.token, cmd.handOver(yes('shift'), ''))
     await load(chef.token)
     expect((await run(cook.token, cmd.acceptHandover(state(cook.token).kitchenCounts[0]!.id))).body.error).toMatch('өөрөө')
     await okRun(chef.token, cmd.acceptHandover(state(chef.token).kitchenCounts[0]!.id))
-    await okRun(chef.token, cmd.closeDay([], yes('close'), ''))
+    await okRun(chef.token, cmd.countKitchen([{ ingredientId: order.norm[0]!.ingredientId, qty: 0 }]))
+    await okRun(chef.token, cmd.closeDay(yes('close'), ''))
     await load(chef.token)
     expect(state(chef.token).kitchenDays[0]).toMatchObject({ day: today, openedBy: cook.employeeId, closedBy: chef.employeeId })
     for (const sql of ['update kitchen_days set close_note = 1', 'delete from kitchen_days', 'update kitchen_slips set note = 1', 'delete from kitchen_counts', `update kitchen_counts set lines = '[]'`, 'delete from kitchen_moves']) await expect(srv.pg.exec(sql)).rejects.toThrow('өөрчлөхгүй')
