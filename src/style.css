@@ -300,3 +300,25 @@ summary { cursor: pointer; }
 .yesno button, .qty button { min-height: 40px; padding: 6px 12px; }
 .yesno [aria-pressed="true"], .qty [aria-pressed="true"] { background: var(--tint); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .yesno .no[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+
+/* Эрүүл ахуйн өнөөдрийн ажил */
+.job { margin: 14px 0; }
+.job summary { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 17px; cursor: pointer; }
+.job summary::after { content: '▾'; margin-left: auto; color: var(--soft); }
+.job[open] summary::after { rotate: 180deg; }
+.job summary .muted { font-size: 14px; }
+.tick { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--rule); border-radius: 50%; font-size: 14px; }
+.tick.done { background: var(--good); border-color: var(--good); color: var(--card); }
+.alarm { padding: 2px 16px; border: 1px solid var(--bad); border-radius: 10px; }
+.temp { display: inline-flex; align-items: center; gap: 6px; }
+.temp input { width: 84px; text-align: right; }
+.stack { display: grid; gap: 12px; }
+.stack .panel { margin: 0; }
+.stack h3 { margin: 0; }
+.sign { display: none; margin-top: 32px; }
+@media print { .sign { display: block; } }
+
+.book th, .book td { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+@media print { .book .scroll { break-inside: auto; overflow: visible; } .book tr { break-inside: avoid; } }
+.checks li > div > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .checks li > div { flex-wrap: wrap; } .checks li > div > span:first-child { flex: 1 1 100%; } .checks .yesno { width: 100%; } .checks .yesno button { flex: 1; } }

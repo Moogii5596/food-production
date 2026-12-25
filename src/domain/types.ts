@@ -186,6 +186,27 @@ export interface DutyLog { id: string; dutyId: string; day: Day; evidence: strin
 export interface ContractDoc { id: string; name: string; party: string; from: Day; to: Day }
 export type Answer = 'yes' | 'no' | 'na'
 export interface SelfCheck { id: string; day: Day; by: string; answers: Record<number, Answer> }
+/** Зөрчил: илрүүлсэн → зассан → өөр хүн шалгаж хаасан */
+export interface Violation {
+  id: string
+  at: string
+  day: Day
+  text: string
+  /** Аль чеклист, асуултаас гарсан */
+  sourceId: string | null
+  ownerId: string | null
+  dueDay: Day
+  by: string
+  fix: string | null
+  fixedBy: string | null
+  fixedDay: Day | null
+  /** Шалгаад буцаасан тайлбар */
+  returned: string | null
+  verifiedBy: string | null
+  verifiedDay: Day | null
+}
+/** Өдрийн үзлэг: зөвхөн ажиллах боломжтой эсэх. Өвчний мэдээлэл хадгалахгүй. */
+export interface HealthCheck { id: string; at: string; day: Day; employeeId: string; ok: boolean; by: string }
 export interface Certs { medical: Day | null; tb: Day | null; training: Day | null }
 
 export const shiftKinds = { morning: { name: 'Өглөө', time: '06:00–15:00', start: 6, hours: 8 }, evening: { name: 'Орой', time: '12:00–21:00', start: 12, hours: 8 }, long: { name: 'Урт', time: '07:00–20:00', start: 7, hours: 12 } } as const
@@ -271,6 +292,8 @@ export interface AppState {
   dutyLogs: DutyLog[]
   docs: ContractDoc[]
   selfChecks: SelfCheck[]
+  violations: Violation[]
+  healthChecks: HealthCheck[]
   equipment: Equipment[]
   maintenance: Maintenance[]
   supplies: Supply[]

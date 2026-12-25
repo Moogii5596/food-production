@@ -20,6 +20,13 @@ export const logTemp = (pointId: string, temp: number, action: string): Command 
   return log({ ...s, tempLogs: [...s.tempLogs, entry] }, c, `Хэм: ${p.name}, ${temp}°C${ok ? '' : ', НОРМООС ГАДУУР'}`)
 }
 
+export interface TempInput { pointId: string; temp: number; action: string }
+/** Нэг тойрогт бүх цэгийг */
+export const logTemps = (rows: readonly TempInput[]): Command => (s, c) => {
+  if (!rows.length) fail('Хэм бичээгүй байна')
+  return rows.reduce((n, r) => logTemp(r.pointId, r.temp, r.action)(n, c), s)
+}
+
 /** 150 г, хоол дууссанаас хойш 3 хоног: зөрсөн заалтуудаас хатууг нь авав (А/166; А/406, 9.3; RCP 39, 7.11.3) */
 export const sampleRule = { grams: 150, days: 3 }
 export const takeSample = (orderId: string, grams: number): Command => (s, c) => {
@@ -50,6 +57,7 @@ export const duties: Duty[] = [
   { id: 'water-local', name: 'Ундны усны шинжилгээ (хэсгийн ус)', everyDays: 182, perDay: 1, owner: 'Эрүүл ахуйч', source: 'А/406, 3.1.2', evidence: true, when: (x) => !x.centralWater },
   { id: 'water-tank', name: 'Усны нөөцийн сав угаах, халдваргүйтгэх', everyDays: 7, perDay: 1, owner: 'Ээлж', source: 'А/406, 3.1.3', evidence: false, when: (x) => !x.centralWater },
   { id: 'latrine', name: 'Нүхэн жорлон, угаадасны нүх цэвэрлэх (7 хоногт 2)', everyDays: 3, perDay: 1, owner: 'Ээлж', source: 'А/406, 3.2.6', evidence: false, when: (x) => !x.centralWater },
+  { id: 'review', name: 'Бүртгэл хянаж, гарын үсэг зурах (санал: 7 хоногт 1)', everyDays: 7, perDay: 1, owner: 'Эрүүл ахуйч', source: 'А/406, 10.6', evidence: false },
   { id: 'safety-training', name: 'ХАБЭА сургалт, шалгалт (жилд 2)', everyDays: 182, perDay: 1, owner: 'Менежер', source: 'ХАБЭА-н хууль, 17.4', evidence: true },
   { id: 'fire-training', name: 'Галын сургалт, дадлага (жилд 2)', everyDays: 182, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 2.3', evidence: true },
   { id: 'vent-yearly', name: 'Агаар сэлгэлтийн үйлчилгээ', everyDays: 365, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 4.14', evidence: true },

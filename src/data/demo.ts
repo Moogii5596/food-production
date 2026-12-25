@@ -2,6 +2,7 @@
 import { addDays, dayRange, weekday, weekStart, type Day } from '../domain/dates'
 import * as facility from '../domain/facility'
 import * as hygiene from '../domain/hygiene'
+import * as inspection from '../domain/inspection'
 import * as kitchen from '../domain/kitchen'
 import { activeDay, closeDay, dayChecks, handOver, openDay, type DayStep } from '../domain/kitchenDay'
 import * as menu from '../domain/menu'
@@ -91,6 +92,7 @@ export function demoState(today: Day): AppState {
       const target = p.min === null ? p.max - 1.5 : (p.min + p.max) / 2
       at(day, hour, hour === 7 ? user.lead : 'demo-5', hygiene.logTemp(p.id, bad ? 7.2 : Math.round((target + (rnd() - 0.5) * 1.6) * 10) / 10, bad ? 'Хаалга онгорхой байсан. Махыг нөөц хөргөгч рүү зөөж, 1 цагийн дараа дахин хэмжсэн.' : ''))
     }
+    if (day !== today) at(day, 6.2, user.lead, inspection.checkHealth(inspection.foodHandlers(s).filter((e, i) => e.id !== user.chef && (i + wd) % 4).map((e) => ({ employeeId: e.id, ok: true }))))
     at(day, 9, user.lead, hygiene.completeDuty('clean-daily', ''))
     if (day !== today) at(day, 20, 'demo-5', hygiene.completeDuty('clean-daily', ''))
     if (wd === 6 && day !== today) at(day, 16, user.lead, hygiene.completeDuty('clean-weekly', ''), hygiene.completeDuty('water-tank', ''))
@@ -163,6 +165,14 @@ export function demoState(today: Day): AppState {
   const na = new Set([5, 7, 9, 24, 48])
   const answers = Object.fromEntries(checkQuestions.map((q): [number, Answer] => [q.no, no.has(q.no) ? 'no' : na.has(q.no) ? 'na' : 'yes']))
   s = { ...s, selfChecks: [{ id: 'check-1', day: addDays(today, -12), by: user.hygiene, answers }] }
+  // Зөрчил: нэг хаасан, нэг шалгуулахаар хүлээж байгаа, нэг хугацаа хэтэрсэн
+  const violation = (ago: number, no: number | null, text: string, ownerId: string, days: number) => at(addDays(today, -ago), 10, user.hygiene, inspection.reportViolation({ text, ownerId, dueDay: addDays(today, days - ago), sourceId: no ? `check-1:${no}` : null }))
+  violation(12, 31, 'Агуулахад чийг, хэм хэмжигч байхгүй', user.keeper, 5)
+  at(addDays(today, -9), 15, user.keeper, inspection.fixViolation(s.violations.at(-1)!.id, 'Хэмжигч авч байрлуулсан, бүртгэлийн хуудас өлгөсөн'))
+  at(addDays(today, -8), 11, user.hygiene, inspection.verifyViolation(s.violations.at(-1)!.id, true, ''))
+  violation(12, 16, 'Аяга таваг ариутгах төхөөрөмж алга', user.manager, 10)
+  violation(4, null, 'Түүхий махны хавтгай мод тэмдэггүй', user.lead, 5)
+  at(addDays(today, -1), 15, user.lead, inspection.fixViolation(s.violations.at(-1)!.id, 'Улаан тэмдэгтэй хавтгай модоор сольсон'))
 
   // Хийх ажил үлдээнэ: ирэх 7 хоногийн цэс, нэг картын ноорог, нэг захиалга батлуулахаар хүлээнэ
   at(today, 9, user.chef, ...planWeek(addDays(thisWeek, 7)))

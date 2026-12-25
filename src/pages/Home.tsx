@@ -38,7 +38,7 @@ export function HomePage() {
     [allow('production', 'edit'), 'production', 'Үйлдвэрлэл', '#production'],
     [allow('stock', 'edit') && !allow('production', 'edit'), 'stock', 'Гал тогоонд олгох', '#stock-give'],
     [allow('production', 'edit'), 'kitchen', opened ? 'Ээлж, хаалт' : 'Өдрийн нээлт', '#kitchen'],
-    [allow('hygiene', 'edit'), 'hygiene', 'Хэм бүртгэх', '#hygiene'],
+    [allow('hygiene', 'edit'), 'hygiene', 'Эрүүл ахуй, өнөөдөр', '#hygiene'],
     [allow('menu', 'edit'), 'menu', 'Ирэх 7 хоногийн цэс', `#menu-${addDays(weekStart(today), 7)}`],
     [allow('facility', 'view'), 'facility', 'Эвдрэл мэдээлэх', '#facility-report'],
   ]

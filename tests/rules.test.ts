@@ -4,6 +4,7 @@ import { can, setAccess } from '../src/domain/access'
 import { addDays, daysBetween, weekday, weekStart } from '../src/domain/dates'
 import * as facility from '../src/domain/facility'
 import * as hygiene from '../src/domain/hygiene'
+import * as inspection from '../src/domain/inspection'
 import * as kitchen from '../src/domain/kitchen'
 import * as day from '../src/domain/kitchenDay'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
@@ -381,6 +382,52 @@ describe('нөөцийн хоног', () => {
 })
 
 describe('эрүүл ахуй', () => {
+  it('зөрчил: илрүүлэх → засах → өөр хүн шалгаж хаах; дутуу бол буцаана', () => {
+    let s = small()
+    const f = { text: 'Хавтгай мод тэмдэггүй', ownerId: who.cook, dueDay: addDays(DAY, 2), sourceId: null }
+    expect(() => run(s, who.cook, inspection.reportViolation({ ...f, text: ' ' }))).toThrow('Юу зөрчигдсөн')
+    expect(() => run(s, who.cook, inspection.reportViolation({ ...f, dueDay: addDays(DAY, -1) }))).toThrow('хугацаа')
+    s = run(s, who.hygiene, inspection.reportViolation(f))
+    const id = s.violations[0]!.id, close = inspection.verifyViolation(id, true, '')
+    const late = (x: AppState, on: string) => alerts(x, on).some((a) => a.href === '#hygiene-violations' && a.level === 'high')
+    expect([late(s, addDays(DAY, 2)), late(s, addDays(DAY, 3))]).toEqual([false, true])
+    expect(() => run(s, who.hygiene, close)).toThrow('Засаагүй')
+    expect(() => run(s, who.cook, inspection.fixViolation(id, ''))).toThrow('Яаж')
+    s = run(s, who.cook, inspection.fixViolation(id, 'Тэмдэглэсэн'))
+    expect(() => run(s, who.cook2, close)).toThrow('эрүүл ахуйч эсвэл менежер')
+    expect(() => run(s, who.hygiene, inspection.verifyViolation(id, false, ''))).toThrow('дутууг')
+    s = run(s, who.hygiene, inspection.verifyViolation(id, false, 'Нэг нь үлдсэн'))
+    expect(inspection.violationState(s.violations[0]!)).toBe('open')
+    // Эрүүл ахуйч өөрөө зассан бол менежер хаана
+    s = run(s, who.hygiene, inspection.fixViolation(id, 'Бүгдийг тэмдэглэсэн'))
+    expect(() => run(s, who.hygiene, close)).toThrow('өөрөө')
+    s = run(s, who.manager, close)
+    expect(inspection.violationState(s.violations[0]!)).toBe('closed')
+    expect(() => run(s, who.manager, close)).toThrow('хаагдсан')
+  })
+  it('чеклистийн «Үгүй» нэг л удаа зөрчил болно', () => {
+    let s = run(small(), who.cook, day.openDay(yes('open').map((x, i) => ({ ...x, ok: i > 0 })), 'Нэг хүн цэвэр хувцасгүй'))
+    const [p] = inspection.foundProblems(s, DAY)
+    expect(p!.text).toContain('Нэг хүн цэвэр хувцасгүй')
+    const report = inspection.reportViolation({ text: p!.text, ownerId: null, dueDay: DAY, sourceId: p!.sourceId })
+    s = run(s, who.hygiene, report)
+    expect(inspection.foundProblems(s, DAY)).toHaveLength(0)
+    expect(() => run(s, who.hygiene, report)).toThrow('аль хэдийн')
+  })
+  it('өдрийн үзлэг: сүүлийн хариу хүчинтэй; «ажиллахгүй»-г бусад ажилтан харахгүй', () => {
+    let s = run(small(), who.lead, inspection.checkHealth([{ employeeId: who.cook, ok: true }, { employeeId: who.cook2, ok: false }]))
+    expect(() => run(s, who.lead, inspection.checkHealth([]))).toThrow('тэмдэглээгүй')
+    expect(() => run(s, who.lead, inspection.checkHealth([{ employeeId: who.accountant, ok: true }]))).toThrow('олдсонгүй')
+    const seen = (id: string) => redactState(s, redactor(s, id)).healthChecks.length
+    expect([who.hygiene, who.manager, who.lead, who.cook2, who.cook, who.keeper].map(seen)).toEqual([2, 2, 2, 2, 1, 1])
+    s = run(s, who.hygiene, inspection.checkHealth([{ employeeId: who.cook2, ok: true }]))
+    expect(inspection.healthOf(s, DAY).get(who.cook2)!.ok).toBe(true)
+  })
+  it('хэмийг нэг тойрогт: нэг мөр буруу бол аль нь ч хадгалагдахгүй', () => {
+    const s = small(), good = { pointId: 'freezer', temp: -20, action: '' }
+    expect(() => run(s, who.lead, hygiene.logTemps([good, { pointId: 'fridge', temp: 8, action: '' }]))).toThrow('арга хэмжээ')
+    expect(run(s, who.lead, hygiene.logTemps([good, { pointId: 'fridge', temp: 8, action: 'Зөөсөн' }])).tempLogs).toHaveLength(2)
+  })
   it('нормоос гадуур хэмд арга хэмжээ заавал', () => {
     const s = small()
     expect(() => run(s, who.lead, hygiene.logTemp('fridge', 8, ''))).toThrow('арга хэмжээ')

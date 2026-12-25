@@ -3,6 +3,7 @@ import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
 import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
 import { equipmentStatus, supplyStatus } from './facility'
 import { stockLevels } from './reserve'
+import { foodHandlers, healthOf, violationState } from './inspection'
 import { activeDay } from './kitchenDay'
 import { countEveryDays, fullCounts, kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
@@ -129,12 +130,16 @@ export function hygieneReport(s: AppState, from: Day, to: Day, today: Day) {
   const temps = days.reduce((n, d) => n + s.tempPoints.reduce((k, p) => k + Math.min(tempChecksPerDay, s.tempLogs.filter((l) => l.day === d && l.pointId === p.id).length), 0), 0)
   const orders = done(s, from, to)
   const sampled = new Set(s.samples.map((x) => x.orderId))
+  const cookDays = [...new Set(orders.map((o) => o.day))]
+  const dueFix = s.violations.filter((x) => inRange(x.dueDay, from, to) && (x.fixedDay || x.dueDay < today))
   const daily = duties.filter((d) => d.everyDays === 1)
   const cleaned = days.reduce((n, d) => n + daily.reduce((k, x) => k + Math.min(x.perDay, s.dutyLogs.filter((l) => l.dutyId === x.id && l.day === d).length), 0), 0)
   return [
     { name: 'Хөргөгч, хөлдөөгчийн хэм', due: days.length * s.tempPoints.length * tempChecksPerDay, done: temps },
     { name: 'Хоолны дээж', due: orders.length, done: orders.filter((o) => sampled.has(o.id)).length },
     { name: 'Урсгал цэвэрлэгээ', due: days.length * daily.reduce((n, d) => n + d.perDay, 0), done: cleaned },
+    { name: 'Ажилчдын өдрийн үзлэг', due: cookDays.length, done: cookDays.filter((d) => s.healthChecks.some((x) => x.day === d)).length },
+    { name: 'Зөрчил хугацаандаа засагдсан', due: dueFix.length, done: dueFix.filter((x) => x.fixedDay && x.fixedDay <= x.dueDay).length },
     { name: 'Олгох хэм нормт', due: orders.length, done: orders.filter((o) => !o.tempAction).length },
   ]
 }
@@ -209,6 +214,15 @@ export function alerts(s: AppState, today: Day): Alert[] {
   const unpaid = s.purchases.filter((p) => p.status === 'received')
   if (n(unpaid)) add('mid', 'payment', '#stock-purchases', `${n(unpaid)} захиалгын төлбөр хийгдээгүй`)
 
+  const violations = s.violations.filter((x) => violationState(x) === 'open'), lateFix = violations.filter((x) => x.dueDay < today)
+  if (n(lateFix)) add('high', 'hygiene', '#hygiene-violations', `${n(lateFix)} зөрчлийн засах хугацаа хэтэрсэн`)
+  if (n(violations) > n(lateFix)) add('mid', 'hygiene', '#hygiene-violations', `${n(violations) - n(lateFix)} зөрчил засагдаагүй`)
+  const toVerify = s.violations.filter((x) => violationState(x) === 'fixed')
+  if (n(toVerify)) add('mid', 'hygiene', '#hygiene-violations', `${n(toVerify)} зөрчлийг зассан, шалгаж хаана`)
+  const health = healthOf(s, today), working = s.orders.filter((o) => o.day === today && (o.status === 'planned' || o.status === 'started'))
+  if (n(working) && !health.size && n(foodHandlers(s))) add('mid', 'hygiene', '#hygiene', 'Ажилчдын өдрийн үзлэг хийгдээгүй')
+  const unfit = new Set(working.filter((o) => o.assigneeId && health.get(o.assigneeId)?.ok === false).map((o) => o.assigneeId!))
+  if (unfit.size) add('high', 'production', '#production', `Өнөөдөр ажиллахгүй ${unfit.size} хүнд хоол оноосон байна`)
   const badTemp = s.tempLogs.filter((l) => l.day === today && !l.ok)
   if (n(badTemp)) add('high', 'hygiene', '#hygiene', `Өнөөдөр ${n(badTemp)} хэмжилт нормоос гадуур`)
   const unmeasured = s.tempPoints.filter((p) => !s.tempLogs.some((l) => l.day === today && l.pointId === p.id))

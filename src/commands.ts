@@ -5,6 +5,7 @@ import { isDay } from './domain/dates'
 import { fail } from './domain/errors'
 import * as facility from './domain/facility'
 import * as hygiene from './domain/hygiene'
+import * as inspection from './domain/inspection'
 import * as kitchen from './domain/kitchen'
 import * as kitchenDay from './domain/kitchenDay'
 import * as menu from './domain/menu'
@@ -97,7 +98,11 @@ const table = {
   cancelPurchase: cmd(purchasing.cancelPurchase, id),
   receivePurchase: cmd(purchasing.thenOrder(purchasing.receivePurchase), id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day) })), qualityOk: bool, note: text(500) })),
   payPurchase: cmd(purchasing.payPurchase, id),
-  logTemp: cmd(hygiene.logTemp, id, num, text(500)),
+  logTemps: cmd(hygiene.logTemps, list(obj<hygiene.TempInput>({ pointId: id, temp: num, action: text(500) }), 50)),
+  reportViolation: cmd(inspection.reportViolation, obj<inspection.ViolationInput>({ text: text(500), ownerId: maybe(id), dueDay: day, sourceId: maybe(id) })),
+  fixViolation: cmd(inspection.fixViolation, id, text(500)),
+  verifyViolation: cmd(inspection.verifyViolation, id, bool, text(500)),
+  checkHealth: cmd(inspection.checkHealth, list(obj<inspection.HealthInput>({ employeeId: id, ok: bool }))),
   takeSample: cmd(hygiene.takeSample, id, num),
   discardSample: cmd(hygiene.discardSample, id),
   completeDuty: cmd(hygiene.completeDuty, id, text()),
@@ -133,6 +138,6 @@ export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
   saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
   kitchenWriteOff, countKitchen, kitchenGone, openDay, handOver, closeDay, acceptHandover, writeOff, recordCount,
-  saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemp, takeSample, discardSample, completeDuty, saveDoc,
+  saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemps, reportViolation, fixViolation, verifyViolation, checkHealth, takeSample, discardSample, completeDuty, saveDoc,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,
 } = commands

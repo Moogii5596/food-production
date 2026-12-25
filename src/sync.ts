@@ -24,7 +24,7 @@ export const tables: Record<string, Spec> = {
   shifts: field('shifts'), suppliers: field('suppliers'), ingredients: field('ingredients'), recipes: field('recipes', 'id', 'version'),
   menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), purchase_orders: field('purchases'), stock_moves: field('moves'),
   stock_counts: field('counts'), kitchen_slips: field('kitchenSlips'), kitchen_moves: field('kitchenMoves'), kitchen_counts: field('kitchenCounts'), kitchen_days: field('kitchenDays'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
-  duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'),
+  duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'), violations: field('violations'), health_checks: field('healthChecks'),
   equipment: field('equipment'), maintenance: field('maintenance'), supplies: field('supplies'), supply_moves: field('supplyMoves'),
   // Түлхүүргүй: зөвхөн ард нь нэмнэ
   audit_log: { key: [], get: (s) => s.audit, set: (s, rows) => ({ ...s, audit: rows as unknown as AppState['audit'] }) },
@@ -67,8 +67,11 @@ export const seesDishes = (s: AppState, userId: string) => (['production', 'menu
 export function redactor(s: AppState, userId: string) {
   const staff = can(s, userId, 'staff', 'view'), prices = can(s, userId, 'norms', 'view') || can(s, userId, 'reports', 'view') || can(s, userId, 'stock', 'edit')
   const dishes = seesDishes(s, userId), method = can(s, userId, 'recipes', 'view'), items = method || can(s, userId, 'norms', 'view')
+  const health = staff || can(s, userId, 'hygiene', 'approve')
   return (name: string, full: Row): Row | null => {
     let row = full
+    // «Ажиллахгүй» гэснийг тэмдэглэсэн хүн, өөрөө, эрүүл ахуйч, менежер л харна
+    if (name === 'health_checks' && !health && !row.ok && row.by !== userId && row.employeeId !== userId) return null
     if (!dishes) {
       if (name === 'menu_plans' || name === 'recipes') return null
       // Аль хоол, хэдэн порц гэдгийг нууж, орцын нийт хэмжээг л үлдээнэ
