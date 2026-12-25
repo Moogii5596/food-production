@@ -4,6 +4,7 @@ import { duties } from '../domain/hygiene'
 import { violationState } from '../domain/inspection'
 import { recipeOf, serveLimits } from '../domain/production'
 import { hygieneReport, sortOrders } from '../domain/reports'
+import { certNames } from '../domain/staffing'
 import { quantity } from '../format'
 import { useStore } from '../store'
 import { seesDishes } from '../sync'
@@ -11,7 +12,7 @@ import { Chips, Field, ingredientName, personName, Table } from '../ui'
 
 /** А/406, 10.1-д нэрлэсэн бүртгэлүүд нэг дор, хэвлэхэд бэлэн */
 export function HygieneRecords() {
-  const { s, today, userId } = useStore()
+  const { s, today, userId, allow } = useStore()
   const [from, setFrom] = useState(addDays(today, -6))
   const [to, setTo] = useState(today)
   const [which, setWhich] = useState('all')
@@ -23,15 +24,24 @@ export function HygieneRecords() {
   const unit = (id: string) => s.ingredients.find((i) => i.id === id)!.unit
   const waste = at([...s.moves, ...s.kitchenMoves].filter((m) => m.type === 'waste')).sort((a, b) => a.day.localeCompare(b.day))
   const score = valid ? hygieneReport(s, from, to, today).filter((r) => r.due) : []
+  const lab = ['water-central', 'water-local'], learn = ['safety-training', 'fire-training']
+  const groups: [string, string, (id: string) => boolean][] = [
+    ['clean', 'Цэвэрлэгээ, ариутгал, халдваргүйтгэл, бусад үүрэг', (id) => id !== 'pest' && !lab.includes(id) && !learn.includes(id)], ['pest', 'Хортон шавж, мэрэгч устгал', (id) => id === 'pest'],
+    ['lab', 'Лабораторийн шинжилгээ', (id) => lab.includes(id)], ['learn', 'Сургалт', (id) => learn.includes(id)],
+  ]
   const books: [string, string, ReactNode][] = [
     ['health', 'Ажилчдын өдрийн үзлэг', <Table head={['Өдөр', 'Ажилласан', 'Хассан', 'Үзсэн']} rows={health.map((x) => ({ key: x.day, cells: [x.day, <>{x.ok.length} хүн<small>{x.ok.map((y) => who(y.employeeId)).join(', ')}</small></>, x.off || '–', x.by.map(who).join(', ')] }))} />],
-    ['temps', 'Хөргөгч, хөлдөөгчийн хэм', <Table head={['Хэзээ', 'Цэг', 'Хэм', 'Арга хэмжээ', 'Хэмжсэн']} rows={at(s.tempLogs).map((l) => ({ key: l.id, cells: [timeUb(l.at), s.tempPoints.find((p) => p.id === l.pointId)?.name, `${l.temp}°C${l.ok ? '' : ' !'}`, l.action ?? '–', who(l.by)] }))} />],
+    ['temps', 'Хөргөгч, хөлдөөгч, агуулахын хэм, чийглэг', <Table head={['Хэзээ', 'Цэг', 'Хэм', 'Чийглэг', 'Арга хэмжээ', 'Хэмжсэн']} rows={at(s.tempLogs).map((l) => ({ key: l.id, cells: [timeUb(l.at), s.tempPoints.find((p) => p.id === l.pointId)?.name, `${l.temp}°C${l.ok ? '' : ' !'}`, l.humidity === null ? '–' : `${l.humidity}%`, l.action ?? '–', who(l.by)] }))} />],
     ...(dishes ? [
+      ['quality', 'Олгохын өмнөх чанарын шалгалт', <Table head={['Хэзээ', 'Хоол', 'Дүн', 'Тайлбар', 'Шалгасан']} rows={at(s.qualityChecks).map((x) => ({ key: x.id, cells: [timeUb(x.at), dish(x.orderId), x.ok ? 'зөвшөөрсөн' : 'зөвшөөрөөгүй', x.note ?? '–', who(x.by)] }))} />],
       ['serve', 'Хоол: олгосон хэм, үлдэгдэл устгал', <Table head={['Хоол', 'Хэм', 'Норм', 'Хийсэн', 'Гарсан', 'Устгасан', 'Хариуцсан']} rows={orders.map((o) => ({ key: o.id, cells: [<>{recipeOf(s, o).name}<small>{o.day}, {o.meal.toLowerCase()}{o.tempAction && ` · ${o.tempAction}`}</small></>, `${o.serveTemp}°C`, serveLimits[recipeOf(s, o).serve].text, o.made, o.served, `${o.made! - o.served!} порц`, who(o.doneBy)] }))} />],
       ['samples', 'Хоолны дээж', <Table head={['Хоол', 'Авсан', 'Хэмжээ', 'Хүртэл', 'Устгасан', 'Хэн']} rows={(valid ? s.samples.filter((x) => inRange(x.takenDay, from, to)) : []).map((x) => ({ key: x.id, cells: [dish(x.orderId), x.takenDay, `${x.grams} г`, x.keepUntil, x.discardedDay ?? 'хадгалж байна', who(x.by)] }))} />],
     ] as [string, string, ReactNode][] : []),
-    ['duties', 'Цэвэрлэгээ, ариутгал, шавж устгал, шинжилгээ, сургалт', <Table head={['Өдөр', 'Ажил', 'Баримт', 'Хийсэн']} rows={at(s.dutyLogs).map((l) => ({ key: l.id, cells: [l.day, duties.find((d) => d.id === l.dutyId)?.name ?? l.dutyId, l.evidence || '–', who(l.by)] }))} />],
+    ...groups.map(([k, name, has]): [string, string, ReactNode] => [k, name, <Table head={['Өдөр', 'Ажил', 'Баримт', 'Хийсэн']} rows={at(s.dutyLogs).filter((l) => has(l.dutyId)).map((l) => ({ key: l.id, cells: [l.day, duties.find((d) => d.id === l.dutyId)?.name ?? l.dutyId, l.evidence || '–', who(l.by)] }))} />]),
+    ['in', 'Ул мөр: хаанаас ирсэн', <Table head={['Өдөр', 'Бараа', 'Хэмжээ', 'Нийлүүлэгч', 'Хадгалах хугацаа', 'Хүлээн авсан']} rows={at(s.moves).filter((m) => m.type === 'receipt').map((m) => { const p = s.purchases.find((x) => x.id === m.purchaseId); return { key: m.id, cells: [m.day, ingredientName(s, m.ingredientId), quantity(m.qty, unit(m.ingredientId)), p ? <>{s.suppliers.find((x) => x.id === p.supplierId)?.name}<small>{p.no}{p.qualityOk === false && ' · чанар хангаагүй'}{p.note && ` · ${p.note}`}</small></> : 'анхны үлдэгдэл', m.expiry ?? '–', who(m.by)] } })} />],
+    ['out', 'Ул мөр: хаашаа гарсан (гал тогоо)', <Table head={['Өдөр', 'Бараа, хэмжээ', 'Олгосон', 'Хүлээн авсан']} rows={at(s.kitchenSlips).filter((x) => x.status === 'received').map((x) => ({ key: x.id, cells: [x.day, x.lines.map((l) => `${ingredientName(s, l.ingredientId)} ${quantity(l.received ?? l.qty, unit(l.ingredientId))}`).join(', '), who(x.sentBy), who(x.receivedBy)] }))} />],
     ['waste', 'Шаардлага хангаагүй бүтээгдэхүүний устгал', <Table head={['Өдөр', 'Бараа', 'Хэмжээ', 'Шалтгаан', 'Хэн']} rows={waste.map((m) => ({ key: m.id, cells: [m.day, ingredientName(s, m.ingredientId), quantity(-m.qty, unit(m.ingredientId)), m.reason, who(m.by)] }))} />],
+    ...(allow('staff', 'view') ? [['certs', 'Эрүүл мэндийн үзлэг, сургалтын хүчинтэй хугацаа (өнөөдрийн байдлаар)', <Table head={['Ажилтан', ...Object.values(certNames)]} rows={s.employees.filter((e) => e.status === 'ACTIVE').map((e) => ({ key: e.id, cells: [who(e.id), ...(Object.keys(certNames) as (keyof typeof certNames)[]).map((k) => { const d = s.certs[e.id]?.[k]; return d ? `${d}${d < today ? ' ! дууссан' : ''}` : 'бүртгэлгүй' })] }))} />]] as [string, string, ReactNode][] : []),
     ['violations', 'Зөрчил, залруулга', <Table head={['Илрүүлсэн', 'Зөрчил', 'Хугацаа', 'Зассан', 'Шалгасан']} rows={at(s.violations).map((x) => ({ key: x.id, cells: [x.day, <>{x.text}{x.fix && <small>{x.fix}</small>}</>, x.dueDay, x.fixedDay ? `${x.fixedDay}, ${who(x.fixedBy)}` : 'засаагүй', violationState(x) === 'closed' ? `${x.verifiedDay}, ${who(x.verifiedBy)}` : '–'] }))} />],
     ['machines', 'Тоног төхөөрөмжийн засвар, үйлчилгээ', <Table head={['Өдөр', 'Төхөөрөмж', 'Юу болсон', 'Хийсэн ажил', 'Дууссан']} rows={at(s.maintenance).map((x) => ({ key: x.id, cells: [x.day, s.equipment.find((e) => e.id === x.equipmentId)?.name, x.problem || 'Үйлчилгээ', x.work ?? '–', x.doneDay ?? 'засагдаагүй'] }))} />],
   ]

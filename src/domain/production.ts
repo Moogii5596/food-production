@@ -2,7 +2,7 @@ import { can, log, require } from './access'
 import { fail, need, nonNegative } from './errors'
 import { requireOpen } from './kitchenDay'
 import { takeForOrder, useNorm, type StartInput } from './kitchen'
-import type { AppState, Command, Ctx, ProductionOrder, ServeKind } from './types'
+import type { AppState, Command, Ctx, ProductionOrder, QualityCheck, ServeKind } from './types'
 
 /** Олгох хэм. Эх: MNS 4946:2019, 11.4; А/406, 8.3, 8.4. Зөрсөн газар хатууг нь авав. */
 export const serveLimits: Record<ServeKind, { min?: number; max?: number; text: string }> = {
@@ -50,6 +50,20 @@ export const startOrder = (id: string, f: StartInput): Command => (s, c) => {
 }
 export interface FinishInput { made: number; served: number; wasteReason: string; serveTemp: number; tempAction: string }
 /** Хийсэн − гарсан = хаясан. Халуун хоолны үлдэгдлийг хонуулахгүй (А/406, 8.8). */
+export const qualityOf = (s: AppState, orderId: string) => s.qualityChecks.filter((x) => x.orderId === orderId).at(-1) ?? null
+/** 9.2-т «ерөнхий (ахлах) тогооч» гэсэн. Ээлжийн ахлахыг оруулсан нь манай сонголт. */
+export const canTaste = (s: AppState, userId: string) => can(s, userId, 'production', 'edit') && s.employees.find((e) => e.id === userId)?.positionId !== 'cook'
+/** Олгохын өмнө амт, үнэр, өнгө, үзэмжийг шалгаж зөвшөөрнө. Эх: А/406, 9.2 */
+export const checkQuality = (id: string, ok: boolean, note: string): Command => (s, c) => {
+  require(s, c, 'production', 'edit')
+  const o = findOrder(s, id)
+  if (o.status !== 'started' && o.status !== 'done') fail('Хийж эхлээгүй хоолыг шалгахгүй')
+  if (!canTaste(s, c.userId)) fail('Чанарыг ахлах шалгана')
+  if (o.assigneeId === c.userId) fail('Хийсэн тогооч өөрөө зөвшөөрөхгүй. Өөр хүн амсана')
+  if (!ok && !note.trim()) fail('Юу болохгүй байгааг бичнэ үү')
+  const x: QualityCheck = { id: c.id(), at: c.now, day: c.today, orderId: id, ok, note: note.trim() || null, by: c.userId }
+  return log({ ...s, qualityChecks: [...s.qualityChecks, x] }, c, `Чанарын шалгалт ${label(s, o)}: ${ok ? 'зөвшөөрөв' : `зөвшөөрөөгүй, ${note.trim()}`}`)
+}
 export const finishOrder = (id: string, f: FinishInput): Command => (s, c) => {
   const o = findOrder(s, id)
   requireOwn(s, c, o)
@@ -58,6 +72,7 @@ export const finishOrder = (id: string, f: FinishInput): Command => (s, c) => {
   if (!Number.isInteger(f.made) || !Number.isInteger(f.served)) fail('Порц бүхэл тоо байна')
   if (f.served > f.made) fail('Гарсан порц хийснээс их байж болохгүй')
   const waste = f.made - f.served
+  if (f.served > 0 && qualityOf(s, id)?.ok === false) fail('Чанарын шалгалтаар зөвшөөрөөгүй хоолыг олгохгүй. Дахин шалгуулна уу')
   if (waste > 0 && !f.wasteReason) fail(`${waste} порц хаягдсан шалтгааныг сонгоно уу`)
   if (!Number.isFinite(f.serveTemp)) fail('Олгох үеийн хэмийг оруулна уу')
   const kind = recipeOf(s, o).serve

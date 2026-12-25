@@ -2,29 +2,55 @@ import { log, require } from './access'
 import { addDays, daysBetween, isDay, type Day } from './dates'
 import { fail, need } from './errors'
 import { findOrder } from './production'
+import { canVerify } from './inspection'
 import { cleanName } from './names'
 import type { AppState, Command, ContractDoc, Settings, TempPoint } from './types'
 
-export const pointLimit = (p: TempPoint) => (p.min === null ? `${p.max}°C ба түүнээс доош` : `${p.min}…${p.max}°C`)
-export const pointOk = (p: TempPoint, t: number) => (p.min === null || t >= p.min) && t <= p.max
-/** Өдөрт 2 удаа (санал). Эх: А/406, 7.10 */
+export const pointLimit = (p: TempPoint) => `${p.min === null ? `${p.max}°C ба түүнээс доош` : `${p.min}…${p.max}°C`}${p.maxHumidity === null ? '' : `, чийглэг ${p.minHumidity}…${p.maxHumidity}%`}`
+export const pointOk = (p: TempPoint, t: number, humidity: number | null = null) =>
+  (p.min === null || t >= p.min) && t <= p.max && (p.maxHumidity === null || humidity === null || (humidity >= p.minHumidity! && humidity <= p.maxHumidity))
+export const pointsOn = (s: AppState, day: Day) => s.tempPoints.filter((p) => p.since <= day && (!p.until || p.until > day))
+/** Агуулахад өдөрт 2-оос доошгүй (А/406, 4-р бүлгийн 9). Хөргөгчид «тогтмол» гэсэн тул мөн 2 (санал). */
 export const tempChecksPerDay = 2
 
-export const logTemp = (pointId: string, temp: number, action: string): Command => (s, c) => {
+export const logTemp = (pointId: string, temp: number, action: string, humidity: number | null = null): Command => (s, c) => {
   require(s, c, 'hygiene', 'edit')
-  const p = need(s.tempPoints.find((x) => x.id === pointId), 'Хэмжих цэг олдсонгүй')
+  const p = need(pointsOn(s, c.today).find((x) => x.id === pointId), 'Хэмжих цэг олдсонгүй')
   if (!Number.isFinite(temp) || temp < -60 || temp > 60) fail('Хэм буруу байна')
-  const ok = pointOk(p, temp)
+  if (p.maxHumidity !== null && humidity === null) fail(`${p.name}: чийглэгийг бичнэ үү`)
+  if (humidity !== null && (p.maxHumidity === null || !(humidity >= 0 && humidity <= 100))) fail('Чийглэг буруу байна')
+  const ok = pointOk(p, temp, humidity)
   if (!ok && !action.trim()) fail(`Норм ${pointLimit(p)}. Авсан арга хэмжээг бичнэ үү`)
-  const entry = { id: c.id(), at: c.now, day: c.today, pointId, temp, ok, action: action.trim() || null, by: c.userId }
-  return log({ ...s, tempLogs: [...s.tempLogs, entry] }, c, `Хэм: ${p.name}, ${temp}°C${ok ? '' : ', НОРМООС ГАДУУР'}`)
+  const entry = { id: c.id(), at: c.now, day: c.today, pointId, temp, humidity, ok, action: action.trim() || null, by: c.userId }
+  return log({ ...s, tempLogs: [...s.tempLogs, entry] }, c, `Хэм: ${p.name}, ${temp}°C${humidity === null ? '' : `, ${humidity}%`}${ok ? '' : ', НОРМООС ГАДУУР'}`)
 }
 
-export interface TempInput { pointId: string; temp: number; action: string }
+export interface TempInput { pointId: string; temp: number; humidity: number | null; action: string }
 /** Нэг тойрогт бүх цэгийг */
 export const logTemps = (rows: readonly TempInput[]): Command => (s, c) => {
   if (!rows.length) fail('Хэм бичээгүй байна')
-  return rows.reduce((n, r) => logTemp(r.pointId, r.temp, r.action)(n, c), s)
+  return rows.reduce((n, r) => logTemp(r.pointId, r.temp, r.action, r.humidity)(n, c), s)
+}
+
+export type PointInput = Pick<TempPoint, 'name' | 'min' | 'max' | 'minHumidity' | 'maxHumidity'>
+export const savePoint = (id: string | null, f: PointInput): Command => (s, c) => {
+  if (!canVerify(s, c.userId)) fail('Хэмжих цэгийг эрүүл ахуйч эсвэл менежер тохируулна')
+  const name = cleanName(f.name) || fail('Нэр оруулна уу')
+  const inside = (x: number | null, a: number, b: number) => x === null || (Number.isFinite(x) && x >= a && x <= b)
+  if (!Number.isFinite(f.max) || !inside(f.max, -60, 60) || !inside(f.min, -60, 60) || (f.min !== null && f.min >= f.max)) fail('Хэмийн хязгаарыг шалгана уу')
+  if ((f.minHumidity === null) !== (f.maxHumidity === null)) fail('Чийглэгийн хоёр хязгаарыг бүгдийг нь бичнэ эсвэл хоосон орхино')
+  if (!inside(f.minHumidity, 0, 100) || !inside(f.maxHumidity, 0, 100) || (f.minHumidity !== null && f.minHumidity >= f.maxHumidity!)) fail('Чийглэгийн хязгаарыг шалгана уу')
+  if (pointsOn(s, c.today).some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) fail('Ийм нэртэй цэг байна')
+  const old = id ? need(s.tempPoints.find((p) => p.id === id), 'Хэмжих цэг олдсонгүй') : null
+  const next: TempPoint = { source: 'Өөрсдөө тогтоосон', since: c.today, until: null, ...old, ...f, name, id: id ?? c.id() }
+  if (old && (old.min !== f.min || old.max !== f.max || old.minHumidity !== f.minHumidity || old.maxHumidity !== f.maxHumidity)) next.source = 'Өөрсдөө тогтоосон'
+  return log({ ...s, tempPoints: old ? s.tempPoints.map((p) => (p === old ? next : p)) : [...s.tempPoints, next] }, c, `Хэмжих цэг: ${name}, ${pointLimit(next)}`)
+}
+/** Бүртгэл нь үлдэж, өнөөдрөөс хэмжихээ болино */
+export const retirePoint = (id: string): Command => (s, c) => {
+  if (!canVerify(s, c.userId)) fail('Хэмжих цэгийг эрүүл ахуйч эсвэл менежер тохируулна')
+  const p = need(pointsOn(s, c.today).find((x) => x.id === id), 'Хэмжих цэг олдсонгүй')
+  return log({ ...s, tempPoints: s.tempPoints.map((x) => (x === p ? { ...p, until: c.today } : x)) }, c, `Хэмжих цэг хасав: ${p.name}`)
 }
 
 /** 150 г, хоол дууссанаас хойш 3 хоног: зөрсөн заалтуудаас хатууг нь авав (А/166; А/406, 9.3; RCP 39, 7.11.3) */

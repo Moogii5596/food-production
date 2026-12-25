@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { checkHealth, completeDuty, discardSample, fixViolation, logTemps, reportViolation, takeSample, verifyViolation } from '../commands'
 import { addDays, daysBetween } from '../domain/dates'
-import { dutyStatus, pointLimit, pointOk, sampleRule, tempChecksPerDay } from '../domain/hygiene'
+import { dutyStatus, pointLimit, pointOk, pointsOn, sampleRule, tempChecksPerDay } from '../domain/hygiene'
 import { canVerify, foodHandlers, foundProblems, healthOf, violationState } from '../domain/inspection'
 import { fullName } from '../domain/names'
 import { recipeOf } from '../domain/production'
@@ -15,7 +15,7 @@ import { Chips, Empty, Err, Field, Meter, Modal, Num, num, personName, Tag } fro
 export function HygieneToday() {
   const { s, today, userId, allow } = useStore()
   const edit = allow('hygiene', 'edit')
-  const temps = s.tempPoints.map((p) => s.tempLogs.filter((l) => l.day === today && l.pointId === p.id).length)
+  const temps = pointsOn(s, today).map((p) => s.tempLogs.filter((l) => l.day === today && l.pointId === p.id).length)
   const tempsDone = temps.every((n) => n >= tempChecksPerDay), health = healthOf(s, today)
   const need = seesDishes(s, userId) ? samplesDue(s, today) : [], old = s.samples.filter((x) => !x.discardedDay && x.keepUntil < today)
   const duties = dutyStatus(s, today).filter((d) => d.daysLeft <= 0)
@@ -23,7 +23,7 @@ export function HygieneToday() {
   const violations = s.violations.filter((x) => (violationState(x) === 'open' && (x.dueDay <= today || x.ownerId === userId)) || (checker && violationState(x) === 'fixed' && x.fixedBy !== userId))
   const jobs: [string, boolean, string, ReactNode][] = [
     ['Ажилчдын үзлэг', health.size > 0, `${health.size} хүн`, <Health key="health" />],
-    ['Хэм', tempsDone, `${temps.reduce((a, b) => a + Math.min(b, tempChecksPerDay), 0)} / ${temps.length * tempChecksPerDay}`, <TempForm key="temps" />],
+    ['Хэм, чийглэг', tempsDone, `${temps.reduce((a, b) => a + Math.min(b, tempChecksPerDay), 0)} / ${temps.length * tempChecksPerDay}`, <TempForm key="temps" />],
     ['Хоолны дээж', !need.length && !old.length, need.length ? `${need.length} авна` : old.length ? `${old.length} устгана` : '', <SamplesDue key="samples" />],
     ['Цэвэрлэгээ, үүрэг', !duties.length, duties.length ? `${duties.length} үлдсэн` : '', <DutyList key="duties" list={duties} />],
     ['Зөрчил', !violations.length, violations.length ? `${violations.length} анхаарна` : '', <ViolationList key="violations" list={violations} />],
@@ -66,22 +66,24 @@ function Health() {
 
 /** Нэг тойрогт бүх цэгийг бичээд нэг удаа хадгална */
 export function TempForm() {
-  const { s, today, allow } = useStore()
+  const { s, today, userId, allow } = useStore()
   const { error, act } = useRun()
   const [temp, setTemp] = useState<Record<string, string>>({})
+  const [humidity, setHumidity] = useState<Record<string, string>>({})
   const [action, setAction] = useState<Record<string, string>>({})
   const edit = allow('hygiene', 'edit')
-  const rows = s.tempPoints.filter((p) => temp[p.id]?.trim()).map((p) => ({ pointId: p.id, temp: num(temp[p.id]!), action: action[p.id] ?? '' }))
+  const points = pointsOn(s, today), wet = (id: string) => (humidity[id]?.trim() ? num(humidity[id]!) : null)
+  const rows = points.filter((p) => temp[p.id]?.trim() || humidity[p.id]?.trim()).map((p) => ({ pointId: p.id, temp: num(temp[p.id] ?? ''), humidity: wet(p.id), action: action[p.id] ?? '' }))
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(logTemps(rows), () => { setTemp({}); setAction({}) }) }}>
-      <ul className="list">{s.tempPoints.map((p) => {
-        const logs = s.tempLogs.filter((l) => l.day === today && l.pointId === p.id), t = num(temp[p.id] ?? ''), bad = Number.isFinite(t) && !pointOk(p, t)
-        return <li key={p.id}><div><span><b>{p.name}</b><small>{pointLimit(p)} · {logs.length ? `өнөөдөр ${logs.map((l) => `${l.temp}°C${l.ok ? '' : ' !'}`).join(', ')}` : 'хэмжээгүй'}</small>
+    <form onSubmit={(e) => { e.preventDefault(); act(logTemps(rows), () => { setTemp({}); setHumidity({}); setAction({}) }) }}>
+      <ul className="list">{points.map((p) => {
+        const logs = s.tempLogs.filter((l) => l.day === today && l.pointId === p.id), t = num(temp[p.id] ?? ''), bad = Number.isFinite(t) && !pointOk(p, t, wet(p.id))
+        return <li key={p.id}><div className={p.maxHumidity === null ? '' : 'two'}><span><b>{p.name}</b><small>{pointLimit(p)} · {logs.length ? `өнөөдөр ${logs.map((l) => `${l.temp}°C${l.humidity === null ? '' : ` ${l.humidity}%`}${l.ok ? '' : ' !'}`).join(', ')}` : 'хэмжээгүй'}</small>
           {bad && <Field label="Нормоос гадуур. Юу хийв?"><input value={action[p.id] ?? ''} maxLength={300} onChange={(e) => setAction({ ...action, [p.id]: e.target.value })} /></Field>}</span>
-          {edit && <span className="temp"><Num label={`${p.name}: хэм`} value={temp[p.id] ?? ''} onChange={(v) => setTemp({ ...temp, [p.id]: v })} className={bad ? 'bad' : ''} /> °C</span>}</div></li>
+          {edit && <span className="temp"><Num label={`${p.name}: хэм`} value={temp[p.id] ?? ''} onChange={(v) => setTemp({ ...temp, [p.id]: v })} className={bad ? 'bad' : ''} /> °C{p.maxHumidity !== null && <><Num label={`${p.name}: чийглэг`} value={humidity[p.id] ?? ''} onChange={(v) => setHumidity({ ...humidity, [p.id]: v })} className={bad ? 'bad' : ''} /> %</>}</span>}</div></li>
       })}</ul>
       <Err>{error}</Err>
-      {edit && <div className="actions"><button className="primary" disabled={!rows.length}>Хэм бүртгэх{rows.length > 0 && ` (${rows.length})`}</button></div>}
+      {edit && <div className="actions"><button className="primary" disabled={!rows.length}>Хэм бүртгэх{rows.length > 0 && ` (${rows.length})`}</button>{canVerify(s, userId) && <a className="button" href="#hygiene-points">Хэмжих цэг засах</a>}</div>}
     </form>
   )
 }

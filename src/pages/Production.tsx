@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { assignOrder, finishOrder, startOrder, takeSample } from '../commands'
+import { assignOrder, checkQuality, finishOrder, startOrder, takeSample } from '../commands'
 import { can } from '../domain/access'
-import { addDays, dayNames, isDay, weekday } from '../domain/dates'
+import { addDays, dayNames, isDay, timeUb, weekday } from '../domain/dates'
 import { sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
 import { kitchenLine, shortagesOf } from '../domain/kitchen'
 import { activeDay } from '../domain/kitchenDay'
-import { recipeOf, serveLimits, wasteReasons } from '../domain/production'
+import { canTaste, qualityOf, recipeOf, serveLimits, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
 import { meals, type AppState, type ProductionOrder } from '../domain/types'
 import { money, quantity } from '../format'
@@ -36,7 +36,7 @@ function Assign({ o }: { o: ProductionOrder }) {
 function Steps({ s, o }: { s: AppState; o: ProductionOrder }) {
   const steps: [string, boolean][] = [
     ['Хариуцагч', !!o.assigneeId], ['Орц', o.status !== 'planned' || !shortagesOf(s, o).length], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
-    ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
+    ['Чанар', !!qualityOf(s, o.id)?.ok], ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
   ]
   return <ol className="steps">{steps.map(([name, ok]) => <li key={name} className={ok ? 'done' : ''}><span aria-hidden="true">{ok ? '✓' : ''}</span>{name}<span className="sr">{ok ? ': болсон' : ': болоогүй'}</span></li>)}</ol>
 }
@@ -63,6 +63,25 @@ function DayPage({ day }: { day: string }) {
           </article>
       ))}</div></section> })}
     </>
+  )
+}
+
+/** Олгохын өмнө өөр хүн амсаж зөвшөөрнө (А/406, 9.2) */
+function Quality({ o }: { o: ProductionOrder }) {
+  const { s, userId } = useStore()
+  const { error, act } = useRun()
+  const [note, setNote] = useState<string | null>(null)
+  const last = qualityOf(s, o.id)
+  if (last?.ok) return <p className="ok">✓ Чанар зөвшөөрсөн: {personName(s, last.by)}, {timeUb(last.at)}</p>
+  return (
+    <div className="panel"><h2>Олгохын өмнөх чанар</h2>
+      {last && <p className="note">Зөвшөөрөөгүй: {last.note} ({personName(s, last.by)}). Засаад дахин шалгуулна.</p>}
+      <p className="muted">Амт, үнэр, өнгө, үзэмжийг ахлах шалгана. Хийсэн хүн өөрөө зөвшөөрөхгүй. А/406, 9.2</p>
+      <Err>{error}</Err>
+      {canTaste(s, userId) && o.assigneeId !== userId && (note === null
+        ? <div className="actions"><button className="primary" onClick={() => act(checkQuality(o.id, true, ''))}>Амсаж, зөвшөөрсөн</button><button onClick={() => setNote('')}>Зөвшөөрөхгүй</button></div>
+        : <form className="filters" onSubmit={(e) => { e.preventDefault(); act(checkQuality(o.id, false, note), () => setNote(null)) }}><input aria-label="Юу болохгүй байна" placeholder="Юу болохгүй байна?" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /><button className="primary">Бүртгэх</button><button type="button" onClick={() => setNote(null)}>Болих</button></form>)}
+    </div>
   )
 }
 
@@ -94,6 +113,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
         {o.shortages.length > 0 && <p className="note">Дутуу байсан: {o.shortages.map((x) => `${ingredientName(s, x.ingredientId)} ${quantity(x.qty, s.ingredients.find((i) => i.id === x.ingredientId)!.unit)}`).join(', ')}. {o.shortNote}</p>}
         {starting && <Modal title="Дутуу орц гал тогоонд байгаа юу?" onClose={() => setStarting(false)}><StartShort o={o} onClose={() => setStarting(false)} /></Modal>}
       </div>
+      {(o.status === 'started' || o.status === 'done') && <Quality o={o} />}
       {o.status === 'started' && allow('production', 'edit') && <Finish o={o} />}
       {o.status === 'done' && (
         <div className="panel"><dl className="info">

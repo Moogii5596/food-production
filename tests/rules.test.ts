@@ -8,7 +8,7 @@ import * as inspection from '../src/domain/inspection'
 import * as kitchen from '../src/domain/kitchen'
 import * as day from '../src/domain/kitchenDay'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
-import { assignOrder, finishOrder, startOrder as start } from '../src/domain/production'
+import { assignOrder, checkQuality, finishOrder, qualityOf, startOrder as start } from '../src/domain/production'
 import { approvePurchase, autoOrder, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
 import { alerts, dayResult, normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
@@ -423,10 +423,48 @@ describe('эрүүл ахуй', () => {
     s = run(s, who.hygiene, inspection.checkHealth([{ employeeId: who.cook2, ok: true }]))
     expect(inspection.healthOf(s, DAY).get(who.cook2)!.ok).toBe(true)
   })
+  it('агуулахын чийглэг заавал; нормоос гадуур бол арга хэмжээ', () => {
+    const s = small()
+    expect(() => run(s, who.keeper, hygiene.logTemp('store', 18, ''))).toThrow('чийглэгийг')
+    expect(() => run(s, who.keeper, hygiene.logTemp('store', 18, '', 101))).toThrow('Чийглэг буруу')
+    expect(() => run(s, who.keeper, hygiene.logTemp('store', 18, '', 75))).toThrow('арга хэмжээ')
+    expect(() => run(s, who.keeper, hygiene.logTemp('fridge', 3, '', 50))).toThrow('Чийглэг буруу')
+    expect(run(s, who.keeper, hygiene.logTemp('store', 18, '', 60)).tempLogs[0]).toMatchObject({ humidity: 60, ok: true })
+    expect(run(s, who.keeper, hygiene.logTemp('store', 18, 'Агааржуулсан', 75)).tempLogs[0]!.ok).toBe(false)
+  })
+  it('хэмжих цэг нэмэх, хасах: бүртгэл үлдэж, тайлангийн хувь буруудахгүй', () => {
+    const f = { name: 'Ногооны хөргөгч', min: 1, max: 6, minHumidity: null, maxHumidity: null }
+    let s = run(small(), who.lead, hygiene.logTemp('fridge', 3, ''))
+    expect(() => run(s, who.cook, hygiene.savePoint(null, f))).toThrow('эрүүл ахуйч эсвэл менежер')
+    expect(() => run(s, who.hygiene, hygiene.savePoint(null, { ...f, min: 7 }))).toThrow('Хэмийн хязгаар')
+    expect(() => run(s, who.hygiene, hygiene.savePoint(null, { ...f, minHumidity: 30 }))).toThrow('хоёр хязгаар')
+    const before = hygiene.pointsOn(s, DAY).length
+    s = run(s, who.hygiene, hygiene.savePoint(null, f), hygiene.retirePoint('fridge'))
+    expect(() => run(s, who.hygiene, hygiene.savePoint(null, f))).toThrow('Ийм нэртэй')
+    expect(() => run(s, who.lead, hygiene.logTemp('fridge', 3, ''))).toThrow('олдсонгүй')
+    expect([hygiene.pointsOn(s, addDays(DAY, -1)).length, hygiene.pointsOn(s, DAY).length, s.tempLogs.length]).toEqual([0, before, 1])
+  })
+  it('олгохын өмнөх чанар: ахлах шалгана, хийсэн хүн өөрөө биш; татгалзсаныг олгохгүй', () => {
+    let s = withStock(planned(), 20000)
+    const id = s.orders[0]!.id
+    s = run(s, who.chef, assignOrder(id, who.cook))
+    expect(() => run(s, who.lead, checkQuality(id, true, ''))).toThrow('эхлээгүй')
+    s = run(s, who.cook, startOrder(id))
+    expect(() => run(s, who.cook, checkQuality(id, true, ''))).toThrow('ахлах')
+    expect(() => run(s, who.cook2, checkQuality(id, true, ''))).toThrow('ахлах')
+    expect(() => run(run(s, who.chef, assignOrder(id, who.lead)), who.lead, checkQuality(id, true, ''))).toThrow('өөрөө')
+    expect(() => run(s, who.lead, checkQuality(id, false, ''))).toThrow('Юу болохгүй')
+    s = run(s, who.lead, checkQuality(id, false, 'Давслаг'))
+    expect(() => run(s, who.cook, finishOrder(id, finish))).toThrow('олгохгүй')
+    s = run(s, who.lead, checkQuality(id, true, ''))
+    expect(qualityOf(s, id)!.ok).toBe(true)
+    expect(run(s, who.cook, finishOrder(id, finish)).orders[0]!.status).toBe('done')
+    expect(redactState(s, redactor(s, who.keeper)).qualityChecks).toHaveLength(0)
+  })
   it('хэмийг нэг тойрогт: нэг мөр буруу бол аль нь ч хадгалагдахгүй', () => {
-    const s = small(), good = { pointId: 'freezer', temp: -20, action: '' }
-    expect(() => run(s, who.lead, hygiene.logTemps([good, { pointId: 'fridge', temp: 8, action: '' }]))).toThrow('арга хэмжээ')
-    expect(run(s, who.lead, hygiene.logTemps([good, { pointId: 'fridge', temp: 8, action: 'Зөөсөн' }])).tempLogs).toHaveLength(2)
+    const s = small(), good = { pointId: 'freezer', temp: -20, humidity: null, action: '' }
+    expect(() => run(s, who.lead, hygiene.logTemps([good, { pointId: 'fridge', temp: 8, humidity: null, action: '' }]))).toThrow('арга хэмжээ')
+    expect(run(s, who.lead, hygiene.logTemps([good, { pointId: 'fridge', temp: 8, humidity: null, action: 'Зөөсөн' }])).tempLogs).toHaveLength(2)
   })
   it('нормоос гадуур хэмд арга хэмжээ заавал', () => {
     const s = small()

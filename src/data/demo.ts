@@ -90,7 +90,7 @@ export function demoState(today: Day): AppState {
     for (const p of s.tempPoints) for (const hour of day === today ? [7] : [7, 19]) {
       const bad = p.id === 'meat' && hour === 19 && day === addDays(thisWeek, -5)
       const target = p.min === null ? p.max - 1.5 : (p.min + p.max) / 2
-      at(day, hour, hour === 7 ? user.lead : 'demo-5', hygiene.logTemp(p.id, bad ? 7.2 : Math.round((target + (rnd() - 0.5) * 1.6) * 10) / 10, bad ? 'Хаалга онгорхой байсан. Махыг нөөц хөргөгч рүү зөөж, 1 цагийн дараа дахин хэмжсэн.' : ''))
+      at(day, hour, p.id === 'store' ? user.keeper : hour === 7 ? user.lead : 'demo-5', hygiene.logTemp(p.id, bad ? 7.2 : Math.round((target + (rnd() - 0.5) * 1.6) * 10) / 10, bad ? 'Хаалга онгорхой байсан. Махыг нөөц хөргөгч рүү зөөж, 1 цагийн дараа дахин хэмжсэн.' : '', p.maxHumidity === null ? null : 38 + Math.floor(rnd() * 14)))
     }
     if (day !== today) at(day, 6.2, user.lead, inspection.checkHealth(inspection.foodHandlers(s).filter((e, i) => e.id !== user.chef && (i + wd) % 4).map((e) => ({ employeeId: e.id, ok: true }))))
     at(day, 9, user.lead, hygiene.completeDuty('clean-daily', ''))
@@ -123,6 +123,7 @@ export function demoState(today: Day): AppState {
         at(day, 14.2, 'demo-5', kitchen.acceptHandover(s.kitchenCounts.at(-1)!.id))
       }
       at(day, evening ? 15 : 8, cook, production.startOrder(o.id, { present: kitchen.shortagesOf(s, o).map((x) => x.ingredientId), missing: [], note: '' }))
+      at(day, evening ? 17.5 : 11.5, evening ? 'demo-5' : user.lead, production.checkQuality(o.id, true, ''))
       const served = o.portions - Math.floor(rnd() * 13)
       const soup = production.recipeOf(s, o).serve === 'soup'
       const cool = day === addDays(thisWeek, -6) && evening

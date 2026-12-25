@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { saveDoc, saveSelfCheck } from '../commands'
+import { retirePoint, saveDoc, savePoint, saveSelfCheck } from '../commands'
 import { addDays, daysBetween } from '../domain/dates'
-import { dutyStatus, sampleRule } from '../domain/hygiene'
+import { dutyStatus, pointLimit, pointsOn, sampleRule } from '../domain/hygiene'
+import { canVerify } from '../domain/inspection'
 import { recipeOf } from '../domain/production'
 import { checkQuestions, checkScore, checkSections } from '../domain/selfcheck'
-import type { Answer, ContractDoc } from '../domain/types'
+import type { Answer, ContractDoc, TempPoint } from '../domain/types'
 import { useRun, useStore } from '../store'
 import { seesDishes } from '../sync'
-import { Chips, Confirm, Err, Field, Modal, personName, Table, Tabs, Tag } from '../ui'
+import { Chips, Confirm, Err, Field, Modal, Num, num, personName, Table, Tabs, Tag } from '../ui'
 import { HygieneRecords } from './HygieneRecords'
 import { DutyList, HygieneToday, SamplesDue, Violations } from './HygieneToday'
 
@@ -15,8 +16,36 @@ export function HygienePages({ sub }: { sub: string }) {
   const { s, userId } = useStore()
   const dishes = seesDishes(s, userId)
   const tabs: [string, string][] = [['hygiene', 'Өнөөдөр'], ['hygiene-violations', 'Зөрчил'], ['hygiene-duties', 'Үүргийн хуанли'], ['hygiene-samples', 'Дээж'], ['hygiene-records', 'Бүртгэл'], ['hygiene-docs', 'Гэрээ, гэрчилгээ'], ['hygiene-check', '50 асуулт']]
-  const page = sub === 'samples' && dishes ? <Samples /> : sub === 'duties' ? <Duties /> : sub === 'docs' ? <Docs /> : sub === 'check' ? <SelfCheckPage /> : sub === 'violations' ? <Violations /> : sub === 'records' ? <HygieneRecords /> : <HygieneToday />
-  return <><h1>Эрүүл ахуй</h1><Tabs current={sub ? `hygiene-${sub}` : 'hygiene'} items={tabs.filter(([k]) => dishes || k !== 'hygiene-samples')} />{page}</>
+  const page = sub === 'samples' && dishes ? <Samples /> : sub === 'duties' ? <Duties /> : sub === 'docs' ? <Docs /> : sub === 'check' ? <SelfCheckPage /> : sub === 'points' && canVerify(s, userId) ? <Points /> : sub === 'violations' ? <Violations /> : sub === 'records' ? <HygieneRecords /> : <HygieneToday />
+  return <><h1>Эрүүл ахуй</h1><Tabs current={sub && sub !== 'points' ? `hygiene-${sub}` : 'hygiene'} items={tabs.filter(([k]) => dishes || k !== 'hygiene-samples')} />{page}</>
+}
+
+/** Кемп бүр хөргөгч, агуулахын тоо өөр */
+function Points() {
+  const { s, today } = useStore()
+  const { error, act } = useRun()
+  const [edit, setEdit] = useState<TempPoint | 'new' | null>(null)
+  return (
+    <>
+      <p><a href="#hygiene">← Өнөөдөр</a></p>
+      <div className="head"><h2>Хэмжих цэг</h2><button className="primary" onClick={() => setEdit('new')}>+ Цэг нэмэх</button></div>
+      <p className="muted">Хөргөгч, хөлдөөгч, агуулах бүрийг нэмнэ. Хасахад өмнөх бүртгэл үлдэнэ.</p>
+      <Err>{error}</Err>
+      <ul className="list">{pointsOn(s, today).map((p) => <li key={p.id}><div><span><b>{p.name}</b><small>{pointLimit(p)} · {p.source}</small></span><span className="yesno"><button onClick={() => setEdit(p)} aria-label={`${p.name} засах`}>Засах</button><Confirm label="Хасах" ask="Өнөөдрөөс хэмжихгүй юу?" onYes={() => act(retirePoint(p.id))} /></span></div></li>)}</ul>
+      {edit && <Modal title={edit === 'new' ? 'Шинэ цэг' : edit.name} onClose={() => setEdit(null)}><PointForm p={edit === 'new' ? null : edit} onClose={() => setEdit(null)} /></Modal>}
+    </>
+  )
+}
+function PointForm({ p, onClose }: { p: TempPoint | null; onClose: () => void }) {
+  const { error, act } = useRun()
+  const text = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n)), read = (t: string) => (t.trim() ? num(t) : null)
+  const [f, setF] = useState({ name: p?.name ?? '', min: text(p ? p.min : 0), max: text(p ? p.max : 5), minHumidity: text(p?.minHumidity), maxHumidity: text(p?.maxHumidity) })
+  const field = (key: keyof typeof f, label: string) => <Field label={label}><Num value={f[key]} onChange={(v) => setF({ ...f, [key]: v })} /></Field>
+  return <form onSubmit={(e) => { e.preventDefault(); act(savePoint(p?.id ?? null, { name: f.name, min: read(f.min), max: num(f.max), minHumidity: read(f.minHumidity), maxHumidity: read(f.maxHumidity) }), onClose) }}>
+    <Field label="Нэр"><input value={f.name} maxLength={100} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+    <div className="fields">{field('min', 'Доод хэм, °C (байхгүй бол хоосон)')}{field('max', 'Дээд хэм, °C')}{field('minHumidity', 'Доод чийглэг, % (агуулахад)')}{field('maxHumidity', 'Дээд чийглэг, %')}</div>
+    <p className="muted">Хөргөгч 0…5°C, хөлдөөгч −18°C ба доош (А/406, 7.10). Агуулах 15…22°C, 30…60% (4-р бүлгийн 9).</p>
+    <Err>{error}</Err><div className="actions"><button className="primary">Хадгалах</button><button type="button" onClick={onClose}>Болих</button></div></form>
 }
 
 function Samples() {

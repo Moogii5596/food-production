@@ -322,3 +322,4 @@ summary { cursor: pointer; }
 @media print { .book .scroll { break-inside: auto; overflow: visible; } .book tr { break-inside: avoid; } }
 .checks li > div > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .checks li > div { flex-wrap: wrap; } .checks li > div > span:first-child { flex: 1 1 100%; } .checks .yesno { width: 100%; } .checks .yesno button { flex: 1; } }
+@media (max-width: 480px) { .list .two { flex-wrap: wrap; } .list .two > span:first-child { flex: 1 1 100%; } .list .two .temp { margin-left: auto; } }

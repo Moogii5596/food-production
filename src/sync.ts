@@ -22,7 +22,7 @@ export const tables: Record<string, Spec> = {
     set: (s, rows) => ({ ...s, certs: Object.fromEntries(rows.map(({ employeeId, ...c }) => [employeeId, c])) as unknown as AppState['certs'] }),
   },
   shifts: field('shifts'), suppliers: field('suppliers'), ingredients: field('ingredients'), recipes: field('recipes', 'id', 'version'),
-  menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), purchase_orders: field('purchases'), stock_moves: field('moves'),
+  menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), quality_checks: field('qualityChecks'), purchase_orders: field('purchases'), stock_moves: field('moves'),
   stock_counts: field('counts'), kitchen_slips: field('kitchenSlips'), kitchen_moves: field('kitchenMoves'), kitchen_counts: field('kitchenCounts'), kitchen_days: field('kitchenDays'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
   duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'), violations: field('violations'), health_checks: field('healthChecks'),
   equipment: field('equipment'), maintenance: field('maintenance'), supplies: field('supplies'), supply_moves: field('supplyMoves'),
@@ -73,7 +73,7 @@ export function redactor(s: AppState, userId: string) {
     // «Ажиллахгүй» гэснийг тэмдэглэсэн хүн, өөрөө, эрүүл ахуйч, менежер л харна
     if (name === 'health_checks' && !health && !row.ok && row.by !== userId && row.employeeId !== userId) return null
     if (!dishes) {
-      if (name === 'menu_plans' || name === 'recipes') return null
+      if (name === 'menu_plans' || name === 'recipes' || name === 'quality_checks') return null
       // Аль хоол, хэдэн порц гэдгийг нууж, орцын нийт хэмжээг л үлдээнэ
       if (name === 'production_orders') row = { ...row, menuItemId: '', recipeId: '', version: 0, portions: 1, normCost: 0, made: null, served: null, wasteReason: null, shortNote: null, norm: (row.norm as Row[]).map((n) => ({ ...n, gross: (n.gross as number) * (row.portions as number) })) }
       if (name === 'kitchen_moves') row = { ...row, orderId: null }

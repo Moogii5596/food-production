@@ -1,13 +1,13 @@
 import { baseSize } from './costing'
 import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
-import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
+import { duties, dutyStatus, pointsOn, tempChecksPerDay } from './hygiene'
 import { equipmentStatus, supplyStatus } from './facility'
 import { stockLevels } from './reserve'
 import { foodHandlers, healthOf, violationState } from './inspection'
 import { activeDay } from './kitchenDay'
 import { countEveryDays, fullCounts, kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
-import { recipeOf } from './production'
+import { qualityOf, recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
 import { certNames } from './staffing'
 import { shiftKinds, type AppState, type Certs, type Meal } from './types'
@@ -127,7 +127,7 @@ export function hoursReport(s: AppState, from: Day, to: Day) {
 /** 8. Эрүүл ахуйн биелэлт: хийх ёстой ба хийсэн бүртгэл */
 export function hygieneReport(s: AppState, from: Day, to: Day, today: Day) {
   const days = dayRange(from, to < today ? to : today)
-  const temps = days.reduce((n, d) => n + s.tempPoints.reduce((k, p) => k + Math.min(tempChecksPerDay, s.tempLogs.filter((l) => l.day === d && l.pointId === p.id).length), 0), 0)
+  const temps = days.reduce((n, d) => n + pointsOn(s, d).reduce((k, p) => k + Math.min(tempChecksPerDay, s.tempLogs.filter((l) => l.day === d && l.pointId === p.id).length), 0), 0)
   const orders = done(s, from, to)
   const sampled = new Set(s.samples.map((x) => x.orderId))
   const cookDays = [...new Set(orders.map((o) => o.day))]
@@ -135,7 +135,8 @@ export function hygieneReport(s: AppState, from: Day, to: Day, today: Day) {
   const daily = duties.filter((d) => d.everyDays === 1)
   const cleaned = days.reduce((n, d) => n + daily.reduce((k, x) => k + Math.min(x.perDay, s.dutyLogs.filter((l) => l.dutyId === x.id && l.day === d).length), 0), 0)
   return [
-    { name: 'Хөргөгч, хөлдөөгчийн хэм', due: days.length * s.tempPoints.length * tempChecksPerDay, done: temps },
+    { name: 'Хэм, чийглэг', due: days.reduce((n, d) => n + pointsOn(s, d).length, 0) * tempChecksPerDay, done: temps },
+    { name: 'Олгохын өмнөх чанарын шалгалт', due: orders.length, done: orders.filter((o) => qualityOf(s, o.id)?.ok).length },
     { name: 'Хоолны дээж', due: orders.length, done: orders.filter((o) => sampled.has(o.id)).length },
     { name: 'Урсгал цэвэрлэгээ', due: days.length * daily.reduce((n, d) => n + d.perDay, 0), done: cleaned },
     { name: 'Ажилчдын өдрийн үзлэг', due: cookDays.length, done: cookDays.filter((d) => s.healthChecks.some((x) => x.day === d)).length },
@@ -225,8 +226,10 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (unfit.size) add('high', 'production', '#production', `Өнөөдөр ажиллахгүй ${unfit.size} хүнд хоол оноосон байна`)
   const badTemp = s.tempLogs.filter((l) => l.day === today && !l.ok)
   if (n(badTemp)) add('high', 'hygiene', '#hygiene', `Өнөөдөр ${n(badTemp)} хэмжилт нормоос гадуур`)
-  const unmeasured = s.tempPoints.filter((p) => !s.tempLogs.some((l) => l.day === today && l.pointId === p.id))
+  const unmeasured = pointsOn(s, today).filter((p) => !s.tempLogs.some((l) => l.day === today && l.pointId === p.id))
   if (n(unmeasured)) add('mid', 'hygiene', '#hygiene', `Өнөөдөр хэм аваагүй: ${unmeasured.map((p) => p.name).join(', ')}`)
+  const untasted = s.orders.filter((o) => o.status === 'done' && o.day >= addDays(today, -1) && !qualityOf(s, o.id))
+  if (n(untasted)) add('mid', 'production', `#production-${untasted[0]!.id}`, `${n(untasted)} хоолны чанарын шалгалт бүртгэгдээгүй`)
   const sampled = new Set(s.samples.map((x) => x.orderId))
   const noSample = s.orders.filter((o) => o.status === 'done' && o.day >= addDays(today, -1) && !sampled.has(o.id))
   if (n(noSample)) add('high', 'hygiene', '#hygiene-samples', `${n(noSample)} хоолны дээж аваагүй`)

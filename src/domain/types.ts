@@ -179,8 +179,22 @@ export interface PurchaseOrder {
   auto: boolean
 }
 
-export interface TempPoint { id: string; name: string; min: number | null; max: number; source: string }
-export interface TempLog { id: string; at: string; day: Day; pointId: string; temp: number; ok: boolean; action: string | null; by: string }
+export interface TempPoint {
+  id: string
+  name: string
+  min: number | null
+  max: number
+  source: string
+  /** Чийглэг хэмждэг цэгт хоёулаа байна (агуулах) */
+  minHumidity: number | null
+  maxHumidity: number | null
+  since: Day
+  /** Хэрэглэхээ больсон өдөр. Бүртгэл нь үлдэнэ. */
+  until: Day | null
+}
+/** Олгохын өмнө амт, үнэр, өнгийг шалгаж зөвшөөрсөн эсэх. Сүүлийнх нь хүчинтэй. */
+export interface QualityCheck { id: string; at: string; day: Day; orderId: string; ok: boolean; note: string | null; by: string }
+export interface TempLog { id: string; at: string; day: Day; pointId: string; temp: number; humidity: number | null; ok: boolean; action: string | null; by: string }
 export interface FoodSample { id: string; orderId: string; takenDay: Day; grams: number; keepUntil: Day; discardedDay: Day | null; by: string }
 export interface DutyLog { id: string; dutyId: string; day: Day; evidence: string; by: string }
 export interface ContractDoc { id: string; name: string; party: string; from: Day; to: Day }
@@ -287,6 +301,7 @@ export interface AppState {
   suppliers: Supplier[]
   purchases: PurchaseOrder[]
   tempPoints: TempPoint[]
+  qualityChecks: QualityCheck[]
   tempLogs: TempLog[]
   samples: FoodSample[]
   dutyLogs: DutyLog[]
