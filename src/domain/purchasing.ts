@@ -6,7 +6,7 @@ import { withPrice } from './recipes'
 import { kitchenNeed } from './kitchen'
 import { stockLevels } from './reserve'
 import { receiptMove } from './stock'
-import type { AppState, Command, Ctx, Ingredient, PurchaseOrder, Supplier } from './types'
+import type { AppState, CheckAnswer, Command, Ctx, Ingredient, PurchaseOrder, Supplier } from './types'
 
 export const purchaseTotal = (s: AppState, p: PurchaseOrder, received = false) => p.lines.reduce((n, l) => {
   const unit = s.ingredients.find((i) => i.id === l.ingredientId)?.unit
@@ -26,7 +26,7 @@ export interface PurchaseInput { supplierId: string; dueDay: Day; lines: { ingre
 const blank = (s: AppState, c: Ctx, f: PurchaseInput, auto: boolean): PurchaseOrder => ({
   id: c.id(), no: `PO-${String(s.purchases.length + 1).padStart(4, '0')}`, supplierId: f.supplierId, dueDay: f.dueDay,
   lines: f.lines.map((l) => ({ ...l, received: null })), status: 'draft', createdBy: c.userId, approvedBy: null, receivedBy: null,
-  receivedDay: null, qualityOk: null, note: null, paidBy: null, auto,
+  receivedDay: null, qualityOk: null, receiveChecks: [], note: null, paidBy: null, auto,
 })
 export const createPurchase = (f: PurchaseInput): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
@@ -52,7 +52,15 @@ export const cancelPurchase = (id: string): Command => (s, c) => {
   if (p.status !== 'draft' && p.status !== 'approved') fail('Хүлээн авсан захиалгыг цуцлахгүй')
   return log(put(s, { ...p, status: 'cancelled' }), c, `Захиалга ${p.no}: цуцлав`)
 }
-export interface ReceiveInput { lines: { ingredientId: string; received: number; expiry: Day | null }[]; qualityOk: boolean; note: string }
+/** Бараа бүрд шалгах зүйл. Эх: А/406, 7.4. Дугаар нь бүртгэлд үлдэнэ. */
+export const receiveChecks = [
+  { id: 'rc-pack', text: 'Сав, баглаа бүтэн' },
+  { id: 'rc-sense', text: 'Өнгө, үнэр, гадаад байдал хэвийн' },
+  { id: 'rc-label', text: 'Шошго бүрэн, үйлдвэрлэсэн огноотой' },
+  { id: 'rc-date', text: 'Хэрэглэх хугацаа дуусаагүй' },
+  { id: 'rc-docs', text: 'Дагалдах бичиг, гэрчилгээтэй' },
+]
+export interface ReceiveInput { lines: { ingredientId: string; received: number; expiry: Day | null }[]; checks: CheckAnswer[]; note: string }
 /** Баталсан хүн өөрөө хүлээж авахгүй. Ирсэн үнэ нь орцын шинэ үнэ болно. */
 export const receivePurchase = (id: string, f: ReceiveInput): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
@@ -65,15 +73,19 @@ export const receivePurchase = (id: string, f: ReceiveInput): Command => (s, c) 
     if (got.received > 0 && got.expiry && got.expiry < c.today) fail('Хугацаа дууссан барааг хүлээж авахгүй')
     return { ...l, received: got.received }
   })
+  const checks = receiveChecks.map(({ id }) => {
+    const mine = f.checks.filter((x) => x.id === id)
+    return { id, ok: mine.length === 1 ? mine[0]!.ok : fail('Хүлээн авах шалгалтыг бүрэн бөглөнө үү') }
+  }), qualityOk = checks.every((x) => x.ok)
   if (lines.every((l) => l.received === 0)) fail('Юу ч ирээгүй бол захиалгыг цуцална уу')
   const complete = lines.every((l) => l.received >= l.qty)
-  if ((!f.qualityOk || !complete) && !f.note.trim()) fail('Дутуу эсвэл чанарын асуудалтай бол тайлбар бичнэ үү')
+  if ((!qualityOk || !complete) && !f.note.trim()) fail('Дутуу эсвэл чанарын асуудалтай бол тайлбар бичнэ үү')
   const moves = lines.filter((l) => l.received > 0).map((l) =>
     receiptMove(c, l.ingredientId, l.received, l.price, f.lines.find((x) => x.ingredientId === l.ingredientId)!.expiry, p.id))
   const price = new Map(lines.filter((l) => l.received > 0).map((l) => [l.ingredientId, l.price]))
   const ingredients = s.ingredients.map((i) => (price.has(i.id) ? withPrice(i, c.today, price.get(i.id)!) : i))
   const next = put({ ...s, ingredients, moves: [...s.moves, ...moves] },
-    { ...p, lines, status: 'received', receivedBy: c.userId, receivedDay: c.today, qualityOk: f.qualityOk, note: f.note.trim() || null })
+    { ...p, lines, status: 'received', receivedBy: c.userId, receivedDay: c.today, qualityOk, receiveChecks: checks, note: f.note.trim() || null })
   return log(next, c, `Захиалга ${p.no}: хүлээн авав${complete ? '' : ', дутуу'}`)
 }
 /** Төлдөг хүн нь баталсан, хүлээн авсан хүнээс өөр байна. */

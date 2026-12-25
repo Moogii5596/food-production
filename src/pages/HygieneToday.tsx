@@ -54,7 +54,7 @@ function Health() {
   if (!allow('hygiene', 'edit')) return <p className="muted">{known.size ? `${known.size} хүн үзүүлсэн.` : 'Үзлэг хийгээгүй байна.'}</p>
   return (
     <>
-      <p className="muted">Халуурсан, гүйлгэсэн, бөөлжсөн, ил шархтай хүнийг ажиллуулахгүй. Хувцас, гар, хумсыг харна. Өнөөдөр ажиллахгүй хүнийг хоосон орхино. Өвчний нэр бичихгүй.</p>
+      <p className="muted">Халуурсан, гүйлгэсэн, бөөлжсөн, ил шархтай хүнийг ажиллуулахгүй. Хувцас, малгай, гар, хумсыг харна; цаг, бөгж, гар утасгүй байна. Өнөөдөр ажиллахгүй хүнийг хоосон орхино. Өвчний нэр бичихгүй.</p>
       <ul className="list checks">{people.map((e) => <li key={e.id}><div role="group" aria-label={fullName(e)}><span>{fullName(e)}</span><span className="yesno">
         <button type="button" aria-pressed={value(e.id) === true} onClick={() => setMarks({ ...marks, [e.id]: true })}>Зүгээр</button>
         <button type="button" className="no" aria-pressed={value(e.id) === false} onClick={() => setMarks({ ...marks, [e.id]: false })}>Ажиллахгүй</button></span></div></li>)}</ul>

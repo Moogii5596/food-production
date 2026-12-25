@@ -7,7 +7,7 @@ import { foodHandlers, healthOf, violationState } from './inspection'
 import { activeDay } from './kitchenDay'
 import { countEveryDays, fullCounts, isFound, kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
-import { qualityOf, recipeOf } from './production'
+import { dishTempsOf, qualityOf, recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
 import { certNames } from './staffing'
 import { shiftKinds, type AppState, type Certs, type Meal } from './types'
@@ -146,7 +146,7 @@ export function hygieneReport(s: AppState, from: Day, to: Day, today: Day) {
     { name: 'Урсгал цэвэрлэгээ', due: days.length * daily.reduce((n, d) => n + d.perDay, 0), done: cleaned },
     { name: 'Ажилчдын өдрийн үзлэг', due: cookDays.length, done: cookDays.filter((d) => s.healthChecks.some((x) => x.day === d)).length },
     { name: 'Зөрчил хугацаандаа засагдсан', due: dueFix.length, done: dueFix.filter((x) => x.fixedDay && x.fixedDay <= x.dueDay).length },
-    { name: 'Олгох хэм нормт', due: orders.length, done: orders.filter((o) => !o.tempAction).length },
+    { name: 'Олгох хэм нормт', due: orders.filter((o) => o.serveTemp !== null).length, done: orders.filter((o) => o.serveTemp !== null && !o.tempAction).length },
   ]
 }
 
@@ -233,6 +233,8 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (n(badTemp)) add('high', 'hygiene', '#hygiene', `Өнөөдөр ${n(badTemp)} хэмжилт нормоос гадуур`)
   const unmeasured = pointsOn(s, today).filter((p) => !s.tempLogs.some((l) => l.day === today && l.pointId === p.id))
   if (n(unmeasured)) add('mid', 'hygiene', '#hygiene', `Өнөөдөр хэм аваагүй: ${unmeasured.map((p) => p.name).join(', ')}`)
+  const offTemp = s.orders.filter((o) => o.status === 'started' && dishTempsOf(s, o.id).at(-1)?.ok === false)
+  if (n(offTemp)) add('high', 'production', `#production-${offTemp[0]!.id}`, `${n(offTemp)} хоолны хэм нормоос гадуур, дахин хэмжинэ`)
   const untasted = s.orders.filter((o) => o.status === 'done' && o.day >= addDays(today, -1) && !qualityOf(s, o.id))
   if (n(untasted)) add('mid', 'production', `#production-${untasted[0]!.id}`, `${n(untasted)} хоолны чанарын шалгалт бүртгэгдээгүй`)
   const sampled = new Set(s.samples.map((x) => x.orderId))

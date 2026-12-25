@@ -11,6 +11,7 @@ export const dayChecks = {
     { id: 'open-people', text: 'Ажилчид эрүүл, ажлын хувцас цэвэр' },
     { id: 'open-cold', text: 'Хөргөгч, хөлдөөгчийн хэм хэвийн' },
     { id: 'open-clean', text: 'Ажлын гадаргуу, багаж цэвэр' },
+    { id: 'open-thermo', text: 'Хоолны термометр ажиллаж байгаа, халдваргүйтгэсэн' },
     { id: 'open-machines', text: 'Зуух, агааржуулалт, ус хэвийн' },
   ],
   shift: [
@@ -21,6 +22,7 @@ export const dayChecks = {
   ],
   close: [
     { id: 'close-left', text: 'Үлдсэн халуун хоолыг хонуулаагүй' },
+    { id: 'close-prep', text: 'Гурил, будаа, гоймон, өндөг урьдчилан бэлтгэж хонуулаагүй' },
     { id: 'close-clean', text: 'Гадаргуу, шал, багажийг угааж халдваргүйтгэсэн' },
     { id: 'close-waste', text: 'Хог гаргасан' },
     { id: 'close-cold', text: 'Хөргөгч, хөлдөөгч ажиллаж, хаалга нь хаалттай' },

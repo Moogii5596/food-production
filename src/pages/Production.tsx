@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { assignOrder, checkQuality, finishOrder, startOrder, takeSample } from '../commands'
+import { assignOrder, checkQuality, finishOrder, logDishTemp, startOrder, takeSample } from '../commands'
 import { can } from '../domain/access'
 import { addDays, dayNames, isDay, timeUb, weekday } from '../domain/dates'
 import { sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
 import { kitchenLine, shortagesOf } from '../domain/kitchen'
 import { activeDay } from '../domain/kitchenDay'
-import { canTaste, qualityOf, recipeOf, serveLimits, wasteReasons } from '../domain/production'
+import { canTaste, dishLimit, dishTempOk, dishTempsOf, qualityOf, recheckAt, recipeOf, serveLimits, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
-import { meals, type AppState, type ProductionOrder } from '../domain/types'
+import { dishStages, meals, type AppState, type DishStage, type ProductionOrder } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
 import { Chips, ingredientName, Modal, Empty, Err, Field, Meter, Num, num, personName, Table, Tag } from '../ui'
@@ -36,7 +36,7 @@ function Assign({ o }: { o: ProductionOrder }) {
 function Steps({ s, o }: { s: AppState; o: ProductionOrder }) {
   const steps: [string, boolean][] = [
     ['Хариуцагч', !!o.assigneeId], ['Орц', o.status !== 'planned' || !shortagesOf(s, o).length], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
-    ['Чанар', !!qualityOf(s, o.id)?.ok], ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
+    ['Чанар', !!qualityOf(s, o.id)?.ok], ['Хэм', !!dishTempsOf(s, o.id, 'serve').at(-1)?.ok], ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
   ]
   return <ol className="steps">{steps.map(([name, ok]) => <li key={name} className={ok ? 'done' : ''}><span aria-hidden="true">{ok ? '✓' : ''}</span>{name}<span className="sr">{ok ? ': болсон' : ': болоогүй'}</span></li>)}</ol>
 }
@@ -85,6 +85,36 @@ function Quality({ o }: { o: ProductionOrder }) {
   )
 }
 
+/** Гүний хэм: болсон үед, олгож байх үед. Хэдэн ч удаа (А/406, 8.3, 8.4) */
+function DishTemps({ o }: { o: ProductionOrder }) {
+  const { s, allow } = useStore()
+  const { error, act } = useRun()
+  const kind = recipeOf(s, o).serve, logs = dishTempsOf(s, o.id), served = dishTempsOf(s, o.id, 'serve').at(-1), last = logs.at(-1)
+  const [stage, setStage] = useState<DishStage>(kind === 'cold' || logs.length ? 'serve' : 'cook')
+  const [temp, setTemp] = useState('')
+  const [action, setAction] = useState('')
+  const open = o.status === 'started', t = num(temp), bad = Number.isFinite(t) && !dishTempOk(kind, stage, t)
+  if (!open && !logs.length) return null
+  return (
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); act(logDishTemp(o.id, stage, t, bad ? action : ''), () => { setTemp(''); setAction(''); setStage('serve') }) }}>
+      <h2>Хоолны хэм</h2>
+      {logs.length > 0 && <ul className="list">{logs.map((x) => <li key={x.id}><div><span><b>{x.temp}°C</b> {dishStages[x.stage].toLowerCase()}<small>{timeUb(x.at)}, {personName(s, x.by)}{x.action && ` · ${x.action}`}</small></span>{x.ok ? <Tag tone="good">✓ нормт</Tag> : <Tag tone="bad">! гадуур</Tag>}</div></li>)}</ul>}
+      {open && last && !last.ok && <p className="note">Сүүлийн хэм нормоос гадуур. Засаад дахин хэмжинэ.</p>}
+      {open && served?.ok && last?.ok && <p className="muted">Олгосоор байвал {timeUb(recheckAt(served)).slice(11)} гэхэд дахин хэмжинэ.</p>}
+      {open && allow('production', 'edit') && <>
+        {kind !== 'cold' && <Chips label="Хэзээ" value={stage} onChange={setStage} items={Object.entries(dishStages) as [DishStage, string][]} />}
+        <div className="fields">
+          <Field label={`Гүний хэм, °C (${dishLimit(kind, stage)})`}><Num value={temp} onChange={setTemp} className={bad ? 'bad' : ''} /></Field>
+          {bad && <Field label="Нормоос гадуур. Юу хийв?"><input value={action} maxLength={300} onChange={(e) => setAction(e.target.value)} /></Field>}
+        </div>
+        <p className="muted">Термометрээ эхлээд халдваргүйтгэнэ. Тасалгааны хэмд 2 цагаас удсан хоолыг устгана. А/406, 8.4, 8.7</p>
+        <Err>{error}</Err>
+        <button className="primary" disabled={!temp.trim()}>Хэм бүртгэх</button>
+      </>}
+    </form>
+  )
+}
+
 function OrderPage({ o }: { o: ProductionOrder }) {
   const { s, today, allow } = useStore()
   const { error, act } = useRun()
@@ -114,12 +144,13 @@ function OrderPage({ o }: { o: ProductionOrder }) {
         {starting && <Modal title="Дутуу орц гал тогоонд байгаа юу?" onClose={() => setStarting(false)}><StartShort o={o} onClose={() => setStarting(false)} /></Modal>}
       </div>
       {(o.status === 'started' || o.status === 'done') && <Quality o={o} />}
+      <DishTemps o={o} />
       {o.status === 'started' && allow('production', 'edit') && <Finish o={o} />}
       {o.status === 'done' && (
         <div className="panel"><dl className="info">
           <dt>Хийсэн / гарсан</dt><dd>{o.made} / {o.served} порц</dd>
           <dt>Хаясан</dt><dd>{o.made! - o.served!} порц{o.wasteReason && `, ${o.wasteReason.toLowerCase()}`}</dd>
-          <dt>Олгох хэм</dt><dd>{o.serveTemp}°C (норм {serveLimits[r.serve].text})</dd>
+          {o.serveTemp !== null && <><dt>Олгох хэм</dt><dd>{o.serveTemp}°C (норм {serveLimits[r.serve].text})</dd></>}
           {o.tempAction && <><dt>Арга хэмжээ</dt><dd>{o.tempAction}</dd></>}
           <dt>Дуусгасан</dt><dd>{personName(s, o.doneBy)}</dd>
         </dl></div>
@@ -162,20 +193,17 @@ function StartShort({ o, onClose }: { o: ProductionOrder; onClose: () => void })
 }
 
 function Finish({ o }: { o: ProductionOrder }) {
-  const { s } = useStore()
   const { error, act } = useRun()
-  const [f, setF] = useState({ made: String(o.portions), served: '', wasteReason: '', serveTemp: '', tempAction: '' })
+  const [f, setF] = useState({ made: String(o.portions), served: '', wasteReason: '' })
   const set = (key: keyof typeof f) => (v: string) => setF({ ...f, [key]: v })
   const waste = num(f.made) - num(f.served)
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); act(finishOrder(o.id, { ...f, made: num(f.made), served: num(f.served), serveTemp: num(f.serveTemp) })) }}>
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); act(finishOrder(o.id, { ...f, made: num(f.made), served: num(f.served) })) }}>
       <h2>Дуусгах</h2>
       <div className="fields">
         <Field label="Хийсэн порц"><Num value={f.made} onChange={set('made')} /></Field>
         <Field label="Гарсан порц"><Num value={f.served} onChange={set('served')} /></Field>
-        <Field label={`Олгох хэм, °C (${serveLimits[recipeOf(s, o).serve].text})`}><Num value={f.serveTemp} onChange={set('serveTemp')} /></Field>
         {waste > 0 && <Field label={`${waste} порц хаясан шалтгаан`}><select value={f.wasteReason} onChange={(e) => set('wasteReason')(e.target.value)}><option value="">Сонгох</option>{wasteReasons.map((x) => <option key={x}>{x}</option>)}</select></Field>}
-        <Field label="Хэм нормгүй бол авсан арга хэмжээ"><input value={f.tempAction} maxLength={300} onChange={(e) => set('tempAction')(e.target.value)} /></Field>
       </div>
       <Err>{error}</Err>
       <button className="primary">Дуусгах</button>

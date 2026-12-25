@@ -9,22 +9,12 @@ import { dayResult } from '../domain/reports'
 import type { CheckAnswer, KitchenDay } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { Confirm, Empty, Err, Field, ingredientName, personName, Stat, Table, Tag } from '../ui'
+import { Confirm, Empty, Err, Field, ingredientName, personName, Stat, Table, Tag, toChecks, YesNoList, type Answers } from '../ui'
 import { Gone, Incoming } from './Kitchen'
 
 const go = (hash: string) => { location.hash = hash }
-type Answers = Record<string, boolean>
-const toChecks = (a: Answers): CheckAnswer[] => Object.entries(a).map(([id, ok]) => ({ id, ok }))
 
-function Checklist({ step, value, onChange }: { step: DayStep; value: Answers; onChange: (v: Answers) => void }) {
-  return (
-    <ul className="list checks">{dayChecks[step].map(({ id, text }) => (
-      <li key={id}><div role="group" aria-label={text}><span>{text}</span><span className="yesno">
-        <button type="button" aria-pressed={value[id] === true} onClick={() => onChange({ ...value, [id]: true })}>Тийм</button>
-        <button type="button" className="no" aria-pressed={value[id] === false} onClick={() => onChange({ ...value, [id]: false })}>Үгүй</button></span></div></li>
-    ))}</ul>
-  )
-}
+const Checklist = ({ step, ...rest }: { step: DayStep; value: Answers; onChange: (v: Answers) => void }) => <YesNoList items={dayChecks[step]} {...rest} />
 
 function Flow({ x, handed }: { x: KitchenDay | null; handed: 'no' | 'wait' | 'yes' }) {
   const steps: [string, boolean][] = [['Нээлт', !!x], ['Ээлж хүлээлцэх', handed === 'yes'], ['Хаалт', !!x?.closedAt]]

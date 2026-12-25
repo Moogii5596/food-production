@@ -2,14 +2,14 @@ import { useState } from 'react'
 import { approvePurchase, cancelPurchase, cancelSlip, createPurchase, payPurchase, receivePurchase, recordCount, returnToStock, saveSupplier, sendToKitchen, setReserveDays, setStockLevels, writeOff } from '../commands'
 import { addDays, isDay, timeUb } from '../domain/dates'
 import { kitchenLine, kitchenNeed } from '../domain/kitchen'
-import { purchaseSuggestions, purchaseTotal } from '../domain/purchasing'
+import { purchaseSuggestions, purchaseTotal, receiveChecks } from '../domain/purchasing'
 import { maxReserveDays, needAhead, suggestedDays } from '../domain/reserve'
 import { stockReport } from '../domain/reports'
 import { moveCost, stockLine, usableQty } from '../domain/stock'
 import { moveTypes, purchaseStatuses, type Ingredient, type PurchaseOrder, type Supplier } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, num, personName, Table, Tabs, Tag, toBig } from '../ui'
+import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, num, personName, Table, Tabs, Tag, toBig, toChecks, YesNoList, type Answers } from '../ui'
 
 const tabs: [string, string][] = [['stock', 'Үлдэгдэл'], ['stock-give', 'Гал тогоонд'], ['stock-purchases', 'Захиалга'], ['stock-reserve', 'Нөөц'], ['stock-count', 'Тооллого'], ['stock-moves', 'Хөдөлгөөн'], ['stock-suppliers', 'Нийлүүлэгч']]
 export function StockPages({ sub }: { sub: string }) {
@@ -283,15 +283,16 @@ function Receive({ p, onClose }: { p: PurchaseOrder; onClose: () => void }) {
   const { error, act } = useRun()
   const unit = (id: string) => s.ingredients.find((i) => i.id === id)!.unit
   const [rows, setRows] = useState(() => p.lines.map((l) => ({ id: l.ingredientId, qty: toBig(l.qty, unit(l.ingredientId)), expiry: '' })))
-  const [qualityOk, setQuality] = useState(true)
+  const [answers, setAnswers] = useState<Answers>({})
   const [note, setNote] = useState('')
   const upd = (id: string, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)))
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { qualityOk, note, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)), expiry: isDay(r.expiry) ? r.expiry : null })) }), onClose) }}>
+    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { checks: toChecks(answers), note, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)), expiry: isDay(r.expiry) ? r.expiry : null })) }), onClose) }}>
       <Table head={['Бараа', 'Ирсэн хэмжээ', 'Дуусах огноо']} rows={rows.map((r) => ({ key: r.id, cells: [ingredientName(s, r.id),
         <span className="qty"><Num label={`${ingredientName(s, r.id)}: ирсэн`} value={r.qty} onChange={(v) => upd(r.id, { qty: v })} /> {bigUnit(unit(r.id))}</span>,
         <input type="date" min={today} aria-label={`${ingredientName(s, r.id)}: дуусах огноо`} value={r.expiry} onChange={(e) => upd(r.id, { expiry: e.target.value })} />] }))} />
-      <label className="check"><input type="checkbox" checked={qualityOk} onChange={(e) => setQuality(e.target.checked)} /> Чанар, шошго, гэрчилгээ шаардлага хангасан</label>
+      <YesNoList items={receiveChecks} value={answers} onChange={setAnswers} />
+      <p className="muted">«Үгүй» гарсан барааг буцааж, ирсэн хэмжээг нь 0 болгоно. А/406, 7.4</p>
       <Field label="Тайлбар (дутуу, чанаргүй бол заавал)"><input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></Field>
       <Err>{error}</Err>
       <div className="actions"><button className="primary">Агуулахад орлого авах</button><button type="button" onClick={onClose}>Болих</button></div>

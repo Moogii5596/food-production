@@ -22,7 +22,7 @@ export const tables: Record<string, Spec> = {
     set: (s, rows) => ({ ...s, certs: Object.fromEntries(rows.map(({ employeeId, ...c }) => [employeeId, c])) as unknown as AppState['certs'] }),
   },
   shifts: field('shifts'), suppliers: field('suppliers'), ingredients: field('ingredients'), recipes: field('recipes', 'id', 'version'),
-  menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), quality_checks: field('qualityChecks'), purchase_orders: field('purchases'), stock_moves: field('moves'),
+  menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), quality_checks: field('qualityChecks'), dish_temps: field('dishTemps'), purchase_orders: field('purchases'), stock_moves: field('moves'),
   stock_counts: field('counts'), kitchen_slips: field('kitchenSlips'), kitchen_moves: field('kitchenMoves'), kitchen_counts: field('kitchenCounts'), kitchen_days: field('kitchenDays'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
   duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'), violations: field('violations'), health_checks: field('healthChecks'),
   equipment: field('equipment'), maintenance: field('maintenance'), supplies: field('supplies'), supply_moves: field('supplyMoves'),
@@ -73,7 +73,7 @@ export function redactor(s: AppState, userId: string) {
     // «Ажиллахгүй» гэснийг тэмдэглэсэн хүн, өөрөө, эрүүл ахуйч, менежер л харна
     if (name === 'health_checks' && !health && !row.ok && row.by !== userId && row.employeeId !== userId) return null
     if (!dishes) {
-      if (name === 'menu_plans' || name === 'recipes') return null
+      if (name === 'menu_plans' || name === 'recipes' || name === 'dish_temps') return null
       // Эрүүл ахуйн хувь бүх хүнд ижил гарахын тулд зөвхөн дүн нь үлдэнэ
       if (name === 'quality_checks') row = { ...row, note: null, by: '' }
       // Аль хоол, хэдэн порц гэдгийг нууж, орцын нийт хэмжээг л үлдээнэ

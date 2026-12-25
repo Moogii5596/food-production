@@ -69,7 +69,7 @@ export function demoState(today: Day): AppState {
           const days = shelfDays[unitOf(l.ingredientId).group]
           return { ingredientId: l.ingredientId, received: short && i === 0 ? l.qty * 0.9 : l.qty, expiry: addDays(day, days ?? 180) }
         }),
-        qualityOk: true, note: short ? 'Нэг бараа 10% дутуу ирсэн' : '',
+        checks: purchasing.receiveChecks.map(({ id }) => ({ id, ok: true })), note: short ? 'Нэг бараа 10% дутуу ирсэн' : '',
       }))
     }
   }
@@ -126,10 +126,13 @@ export function demoState(today: Day): AppState {
       at(day, evening ? 17.5 : 11.5, evening ? 'demo-5' : user.lead, production.checkQuality(o.id, true, ''))
       const served = o.portions - Math.floor(rnd() * 13)
       const soup = production.recipeOf(s, o).serve === 'soup'
+      const hot = Math.round((soup ? 78 : 69) + rnd() * 5)
       const cool = day === addDays(thisWeek, -6) && evening
-      at(day, evening ? 18 : 12, cook, production.finishOrder(o.id, {
+      at(day, evening ? 17.4 : 11.4, cook, production.logDishTemp(o.id, 'cook', hot + 10, ''))
+      if (cool) at(day, 17.8, cook, production.logDishTemp(o.id, 'serve', 71, 'Дахин буцалгасан'))
+      at(day, evening ? 18 : 12, cook, production.logDishTemp(o.id, 'serve', cool ? 82 : hot, ''))
+      at(day, evening ? 18.8 : 12.8, cook, production.finishOrder(o.id, {
         made: o.portions, served, wasteReason: served < o.portions ? (rnd() < 0.7 ? 'Хүн цөөн ирсэн' : 'Илүү хийсэн') : '',
-        serveTemp: cool ? 71 : Math.round((soup ? 78 : 69) + rnd() * 5), tempAction: cool ? 'Дахин буцалгаж 82°C болгосны дараа олгосон' : '',
       }))
       at(day, evening ? 19 : 13, user.lead, hygiene.takeSample(o.id, 150))
     }

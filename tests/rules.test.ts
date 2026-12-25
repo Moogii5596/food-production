@@ -8,8 +8,8 @@ import * as inspection from '../src/domain/inspection'
 import * as kitchen from '../src/domain/kitchen'
 import * as day from '../src/domain/kitchenDay'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
-import { assignOrder, checkQuality, finishOrder, qualityOf, startOrder as start } from '../src/domain/production'
-import { approvePurchase, autoOrder, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
+import { assignOrder, checkQuality, finishOrder as finishOnly, logDishTemp, qualityOf, type FinishInput, startOrder as start } from '../src/domain/production'
+import { approvePurchase, autoOrder, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receiveChecks, receivePurchase } from '../src/domain/purchasing'
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
 import { alerts, dayResult, hygieneReport, normVsActual, dailyCost, planVsMade, summary, wasteReport } from '../src/domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../src/domain/selfcheck'
@@ -43,7 +43,9 @@ const yes = (step: day.DayStep) => day.dayChecks[step].map(({ id }) => ({ id, ok
 /** Өдөр нээгдээгүй бол нээнэ */
 const opened = (s: AppState, c: Ctx) => (day.activeDay(s) ? s : day.openDay(yes('open'), '')(s, c))
 const startOrder = (id: string): Command => (s0, c) => { const s = opened(s0, c); return start(id, { present: kitchen.shortagesOf(s, s.orders.find((o) => o.id === id)!).map((x) => x.ingredientId), missing: [], note: '' })(s, c) }
-const finish = { made: 100, served: 90, wasteReason: 'Хүн цөөн ирсэн', serveTemp: 70, tempAction: '' }
+const finish = { made: 100, served: 90, wasteReason: 'Хүн цөөн ирсэн' }
+/** Олгох хэмийг хэмжээд дуусгана */
+const finishOrder = (id: string, f: FinishInput): Command => (s, c) => finishOnly(id, f)(logDishTemp(id, 'serve', 70, '')(s, c), c)
 
 it('Даваа гараг 0', () => expect(weekday(DAY)).toBe(0))
 
@@ -273,9 +275,36 @@ describe('үйлдвэрлэл, агуулах', () => {
     expect(() => run(s, who.cook2, startOrder(id))).toThrow('өөрт оноосон')
     s = run(s, who.cook, startOrder(id))
     expect(() => run(s, who.cook, finishOrder(id, { ...finish, wasteReason: '' }))).toThrow('шалтгаан')
-    expect(() => run(s, who.cook, finishOrder(id, { ...finish, serveTemp: 60 }))).toThrow('Хэм')
     expect(() => run(s, who.cook, finishOrder(id, { ...finish, served: 101 }))).toThrow('их байж болохгүй')
-    expect(() => run(s, who.cook, finishOrder(id, { ...finish, serveTemp: NaN }))).toThrow('хэмийг')
+    expect(() => run(s, who.cook, finishOnly(id, finish))).toThrow('хэмжиж')
+    expect(run(s, who.cook, finishOnly(id, { made: 100, served: 0, wasteReason: 'Бусад' })).orders[0]!.serveTemp).toBeNull()
+  })
+  it('хоолны хэм: хэдэн ч удаа; нормоос гадуур бол арга хэмжээ заавал; хамгийн муу нь үлдэнэ', () => {
+    let s = planned()
+    const id = s.orders[0]!.id, off = (x: AppState) => alerts(x, DAY).some((a) => a.text.includes('хэм нормоос гадуур'))
+    s = run(s, who.lead, assignOrder(id, who.cook))
+    expect(() => run(s, who.cook, logDishTemp(id, 'serve', 70, ''))).toThrow('Хийж байгаа')
+    s = run(s, who.cook, startOrder(id))
+    expect(() => run(s, who.keeper, logDishTemp(id, 'serve', 70, ''))).toThrow('эрх алга')
+    expect(() => run(s, who.accountant, logDishTemp(id, 'serve', 70, ''))).toThrow('эрх алга')
+    expect(() => run(s, who.cook, logDishTemp(id, 'cook', 73.9, ''))).toThrow('74')
+    expect(() => run(s, who.cook, logDishTemp(id, 'serve', 64.9, ''))).toThrow('65')
+    expect(() => run(s, who.cook, logDishTemp(id, 'serve', NaN, ''))).toThrow('буруу')
+    s = run(s, who.cook, logDishTemp(id, 'cook', 74, ''), logDishTemp(id, 'serve', 60, 'Дахин халаасан'))
+    expect(off(s)).toBe(true)
+    s = run(s, who.lead, logDishTemp(id, 'serve', 80, ''))
+    expect(off(s)).toBe(false)
+    // Няравт хоолтой холбоотой бүртгэл очихгүй
+    expect(redactState(s, redactor(s, who.keeper)).dishTemps).toEqual([])
+    s = run(s, who.cook, finishOnly(id, finish))
+    expect(s.orders[0]).toMatchObject({ serveTemp: 60, tempAction: 'Дахин халаасан' })
+    expect(hygieneReport(s, DAY, DAY, DAY).find((r) => r.name === 'Олгох хэм нормт')).toMatchObject({ due: 1, done: 0 })
+    expect(() => run(s, who.cook, logDishTemp(id, 'serve', 70, ''))).toThrow('Хийж байгаа')
+    const cold = { ...planned(), recipes: [{ ...small().recipes[0]!, serve: 'cold' as const }] }, cid = cold.orders[0]!.id
+    const c = run(run(cold, who.lead, assignOrder(cid, who.cook)), who.cook, startOrder(cid))
+    expect(() => run(c, who.cook, logDishTemp(cid, 'cook', 80, ''))).toThrow('Хүйтэн')
+    expect(() => run(c, who.cook, logDishTemp(cid, 'serve', 4.1, ''))).toThrow('4°C')
+    expect(run(c, who.cook, logDishTemp(cid, 'serve', 2, ''), logDishTemp(cid, 'serve', 4, ''), finishOnly(cid, finish)).orders[0]!.serveTemp).toBe(4)
   })
 })
 
@@ -355,7 +384,7 @@ describe('илэрсэн алдаа дахихгүй', () => {
 
 describe('худалдан авалт', () => {
   const input = { supplierId: 'sup-meat', dueDay: DAY, lines: [{ ingredientId: 'a', qty: 5000, price: 12000 }] }
-  const receive = { lines: [{ ingredientId: 'a', received: 5000, expiry: null }], qualityOk: true, note: '' }
+  const receive = { lines: [{ ingredientId: 'a', received: 5000, expiry: null }], checks: receiveChecks.map(({ id }) => ({ id, ok: true })), note: '' }
   it('баталсан, хүлээн авсан, төлсөн хүн тусдаа', () => {
     // Бүх эрхтэй албан тушаал ч гурван алхмыг ганцаараа хийхгүй
     let s = small()
@@ -364,6 +393,10 @@ describe('худалдан авалт', () => {
     const id = s.purchases[0]!.id
     s = run(s, who.manager, approvePurchase(id, 60000))
     expect(() => run(s, who.manager, receivePurchase(id, receive))).toThrow('баталсан хүн')
+    expect(() => run(s, who.keeper, receivePurchase(id, { ...receive, checks: receive.checks.slice(1) }))).toThrow('бүрэн бөглөнө')
+    const torn = receive.checks.map((x, i) => ({ ...x, ok: i > 0 }))
+    expect(() => run(s, who.keeper, receivePurchase(id, { ...receive, checks: torn }))).toThrow('тайлбар')
+    expect(run(s, who.keeper, receivePurchase(id, { ...receive, checks: torn, note: 'Уут урагдсан' })).purchases.find((p) => p.id === id)!.qualityOk).toBe(false)
     s = run(s, who.keeper, receivePurchase(id, receive))
     expect(stockLine(s, 'a')).toMatchObject({ qty: 5000, avgCost: 12000 })
     expect(s.ingredients[0]!.pricePerBase).toBe(12000)

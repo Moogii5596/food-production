@@ -72,6 +72,7 @@ export interface ProductionOrder {
   made: number | null
   served: number | null
   wasteReason: string | null
+  /** Олгох үеийн хэмжилтүүдийн хамгийн муу нь. Нэг ч порц гараагүй бол хоосон. */
   serveTemp: number | null
   tempAction: string | null
   doneBy: string | null
@@ -173,6 +174,8 @@ export interface PurchaseOrder {
   receivedBy: string | null
   receivedDay: Day | null
   qualityOk: boolean | null
+  /** Хүлээн авах үеийн шалгалт (А/406, 7.4). Хуучин захиалгад хоосон. */
+  receiveChecks: CheckAnswer[]
   note: string | null
   paidBy: string | null
   /** Доод үлдэгдлээс буухад программ өөрөө үүсгэсэн */
@@ -194,6 +197,10 @@ export interface TempPoint {
 }
 /** Олгохын өмнө амт, үнэр, өнгийг шалгаж зөвшөөрсөн эсэх. Сүүлийнх нь хүчинтэй. */
 export interface QualityCheck { id: string; at: string; day: Day; orderId: string; ok: boolean; note: string | null; by: string }
+export const dishStages = { cook: 'Болсон үед', serve: 'Олгох үед' } as const
+export type DishStage = keyof typeof dishStages
+/** Хоолны гүний хэм. Олгож дуустал хэдэн ч удаа хэмжинэ. */
+export interface DishTemp { id: string; at: string; day: Day; orderId: string; stage: DishStage; temp: number; ok: boolean; action: string | null; by: string }
 export interface TempLog { id: string; at: string; day: Day; pointId: string; temp: number; humidity: number | null; ok: boolean; action: string | null; by: string }
 export interface FoodSample { id: string; orderId: string; takenDay: Day; grams: number; keepUntil: Day; discardedDay: Day | null; by: string }
 export interface DutyLog { id: string; dutyId: string; day: Day; evidence: string; by: string }
@@ -302,6 +309,7 @@ export interface AppState {
   purchases: PurchaseOrder[]
   tempPoints: TempPoint[]
   qualityChecks: QualityCheck[]
+  dishTemps: DishTemp[]
   tempLogs: TempLog[]
   samples: FoodSample[]
   dutyLogs: DutyLog[]

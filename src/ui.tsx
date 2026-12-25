@@ -85,3 +85,16 @@ export const num = (text: string) => (text.trim() === '' ? NaN : Number(text.tri
 export function Num({ value, onChange, label, ...rest }: { value: string; onChange: (v: string) => void; label?: string; className?: string; placeholder?: string; disabled?: boolean }) {
   return <input inputMode="decimal" autoComplete="off" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} {...rest} />
 }
+
+/** «Тийм / Үгүй» чеклист */
+export type Answers = Record<string, boolean>
+export const toChecks = (a: Answers) => Object.entries(a).map(([id, ok]) => ({ id, ok }))
+export function YesNoList({ items, value, onChange }: { items: readonly { id: string; text: string }[]; value: Answers; onChange: (v: Answers) => void }) {
+  return (
+    <ul className="list checks">{items.map(({ id, text }) => (
+      <li key={id}><div role="group" aria-label={text}><span>{text}</span><span className="yesno">
+        <button type="button" aria-pressed={value[id] === true} onClick={() => onChange({ ...value, [id]: true })}>Тийм</button>
+        <button type="button" className="no" aria-pressed={value[id] === false} onClick={() => onChange({ ...value, [id]: false })}>Үгүй</button></span></div></li>
+    ))}</ul>
+  )
+}
