@@ -6,6 +6,7 @@ import { kitchenMoveTypes, type KitchenSlip } from '../domain/types'
 import { quantity } from '../format'
 import { useRun, useStore } from '../store'
 import { bigUnit, Confirm, Err, Field, fromBig, ingredientName, Modal, Num, personName, Table, Tabs, Tag, toBig } from '../ui'
+import { ExpiredList } from './Expiry'
 import { Close, DayReport, Days, HandOver, Today } from './KitchenDay'
 
 const tabs: [string, string][] = [['kitchen', 'Өнөөдөр'], ['kitchen-stock', 'Үлдэгдэл'], ['kitchen-days', 'Хаалтын дүн'], ['kitchen-count', 'Тооллого'], ['kitchen-moves', 'Хөдөлгөөн']]
@@ -28,6 +29,7 @@ function Balance() {
   return (
     <>
       <div className="head"><h2>Гал тогоонд байгаа</h2>{edit && <button onClick={() => setWriting(true)}>Актлах</button>}</div>
+      <ExpiredList place="kitchen" />
       <Table empty="Гал тогоонд бараа бүртгэгдээгүй. Нярав олгоход энд гарна." head={['Бараа', 'Үлдэгдэл', 'Өнөөдөр хэрэгтэй', ...(edit ? [''] : [])]} rows={rows.map((r) => ({
         key: r.i.id, cells: [<>{r.i.name} {r.qty < 0 ? <Tag tone="bad">! данс зөрсөн</Tag> : r.need > r.qty + 10 && <Tag tone="warn">дутуу</Tag>}</>, <b>{quantity(r.qty, r.i.unit)}</b>, r.need ? quantity(r.need, r.i.unit) : '–', ...(edit ? [r.qty > 0 && <Gone id={r.i.id} />] : [])],
       }))} />
@@ -52,7 +54,7 @@ export function Incoming({ x }: { x: KitchenSlip }) {
   return (
     <section className="panel incoming">
       <div className="head"><h2>Агуулахаас ирсэн <small className="inline">{x.lines.length} бараа</small></h2><span className="muted">{personName(s, x.sentBy)}, {timeUb(x.at)}</span></div>
-      <ul className="goods">{x.lines.map((l) => <li key={l.ingredientId}><span>{ingredientName(s, l.ingredientId)}</span><b>{quantity(l.qty, s.ingredients.find((i) => i.id === l.ingredientId)!.unit)}</b></li>)}</ul>
+      <ul className="goods">{x.lines.map((l) => <li key={l.ingredientId}><span>{ingredientName(s, l.ingredientId)}{l.expiry && <small> {l.expiry} хүртэл</small>}</span><b>{quantity(l.qty, s.ingredients.find((i) => i.id === l.ingredientId)!.unit)}</b></li>)}</ul>
       <Err>{error}</Err>
       {allow('production', 'edit') && x.sentBy !== userId ? <div className="actions"><button className="primary" onClick={() => act(acceptSlip(x.id, null, ''))}>Бүгдийг хүлээж авлаа</button><button onClick={() => setDiffers(true)}>Зөрүүтэй</button></div>
         : <p className="muted">Гал тогоо хүлээж аваагүй байна.</p>}

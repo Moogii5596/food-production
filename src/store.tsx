@@ -6,6 +6,8 @@ import { todayUb, type Day } from './domain/dates'
 import { RuleError } from './domain/errors'
 import type { AppState } from './domain/types'
 import type { NamedCommand } from './commands'
+import type { StoredFile } from './domain/files'
+import { demoFiles, type Packed } from './files'
 
 const stateKey = 'food-production.state'
 const userKey = 'food-production.user'
@@ -15,7 +17,7 @@ const defaultUser = 'demo-2'
 function load(today: Day): AppState {
   try {
     const s = JSON.parse(localStorage.getItem(stateKey) ?? 'null') as AppState | null
-    if (s?.schema === 9 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
+    if (s?.schema === 10 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
   } catch { /* эвдэрсэн хадгалалт: demo-оор эхэлнэ */ }
   return demoState(today)
 }
@@ -33,6 +35,9 @@ export interface Store {
   setUser: (id: string) => void
   /** Дүрмийн алдааг текст болгоно; бусад алдааг нуухгүй */
   run: (c: NamedCommand) => Promise<string | null>
+  /** Файлыг хадгалж дугаарыг нь буцаана. Алдаатай бол Error. */
+  upload: (f: Packed) => Promise<string>
+  file: (id: string) => Promise<StoredFile>
   allow: (m: Module, level: Access) => boolean
   reset: () => void
   saved: boolean
@@ -76,6 +81,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         throw e
       }
     },
+    ...demoFiles,
     allow: (m, level) => can(s, current, m, level),
     reset: () => { try { localStorage.removeItem(stateKey) } catch { /* хадгалалт байхгүй */ } put(demoState(todayUb())) },
   }), [s, today, current, saved, put])
@@ -87,7 +93,18 @@ export const savedEvent = 'food-production:saved'
 
 /** Нэг маягтын алдаа + үйлдэл */
 export function useRun() {
-  const { run } = useStore()
+  const { run, upload } = useStore()
   const [error, setError] = useState<string | null>(null)
-  return { error, act: async (c: NamedCommand, then?: () => void) => { const e = await run(c); setError(e); if (!e) { dispatchEvent(new Event(savedEvent)); then?.() } } }
+  const [busy, setBusy] = useState(false)
+  const act = async (c: NamedCommand, then?: () => void) => { const e = await run(c); setError(e); if (!e) { dispatchEvent(new Event(savedEvent)); then?.() } }
+  /** Файл шаардсан үйлдэл: эхлээд файлаа, дараа нь бүртгэлээ */
+  const send = async (files: Packed[], make: (ids: string[]) => NamedCommand, then?: () => void) => {
+    setBusy(true)
+    try {
+      const ids: string[] = []
+      for (const f of files) ids.push(await upload(f))
+      await act(make(ids), then)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Файл хадгалагдсангүй') } finally { setBusy(false) }
+  }
+  return { error, act, send, busy }
 }

@@ -94,6 +94,7 @@ export interface StockMove {
   /** 1 кг, л, ш-ийн өртөг, ₮ */
   unitCost: number
   expiry: Day | null
+  madeDay: Day | null
   /** Хуучин багана. Орцыг одоо даалгавраар биш, гал тогоонд олгоно. */
   orderId: null
   /** Гал тогооны аль олголт */
@@ -102,13 +103,15 @@ export interface StockMove {
   reason: string | null
   by: string
 }
+/** Нэг хугацаатай хэсэг бараа */
+export interface Lot { qty: number; expiry: Day | null; madeDay: Day | null }
 export interface StockCount { id: string; day: Day; by: string; lines: { ingredientId: string; book: number; counted: number }[] }
 
 export interface KitchenSlip {
   id: string
   at: string
   day: Day
-  lines: { ingredientId: string; qty: number; unitCost: number; expiry: Day | null; received: number | null }[]
+  lines: { ingredientId: string; qty: number; unitCost: number; expiry: Day | null; lots?: Lot[]; received: number | null }[]
   status: 'sent' | 'received' | 'cancelled'
   sentBy: string
   receivedBy: string | null
@@ -125,6 +128,8 @@ export interface KitchenMove {
   /** + орлого, − зарлага */
   qty: number
   unitCost: number
+  expiry: Day | null
+  madeDay: Day | null
   orderId: string | null
   reason: string | null
   by: string
@@ -161,6 +166,24 @@ export interface KitchenDay {
 }
 
 export interface Supplier { id: string; name: string; phone: string }
+export const docKinds = { contract: 'Гэрээ', analysis: 'Шинжилгээний бичиг', certificate: 'Гэрчилгээ, гарал үүсэл', other: 'Бусад' } as const
+export type DocKind = keyof typeof docKinds
+/** Нийлүүлэгчийн бичиг баримт. Засахгүй: буруу, хуучин бол хүчингүй болгоод шинийг нэмнэ. */
+export interface SupplierDoc {
+  id: string
+  at: string
+  day: Day
+  supplierId: string
+  /** Тодорхой нэг ирэлтийн бичиг бол */
+  purchaseId: string | null
+  kind: DocKind
+  note: string | null
+  fileIds: string[]
+  until: Day | null
+  by: string
+  removedDay: Day | null
+  removedBy: string | null
+}
 export const purchaseStatuses = { draft: 'Батлуулах', approved: 'Хүлээж буй', received: 'Хүлээн авсан', paid: 'Төлсөн', cancelled: 'Цуцалсан' } as const
 export interface PurchaseOrder {
   id: string
@@ -197,10 +220,8 @@ export interface TempPoint {
 }
 /** Олгохын өмнө амт, үнэр, өнгийг шалгаж зөвшөөрсөн эсэх. Сүүлийнх нь хүчинтэй. */
 export interface QualityCheck { id: string; at: string; day: Day; orderId: string; ok: boolean; note: string | null; by: string }
-export const dishStages = { cook: 'Болсон үед', serve: 'Олгох үед' } as const
-export type DishStage = keyof typeof dishStages
-/** Хоолны гүний хэм. Олгож дуустал хэдэн ч удаа хэмжинэ. */
-export interface DishTemp { id: string; at: string; day: Day; orderId: string; stage: DishStage; temp: number; ok: boolean; action: string | null; by: string }
+/** Олгох үеийн гүний хэм. Нэг удаа хангалттай; нормоос гадуур бол засаад дахин хэмжинэ. */
+export interface DishTemp { id: string; at: string; day: Day; orderId: string; temp: number; ok: boolean; action: string | null; photoId: string | null; by: string }
 export interface TempLog { id: string; at: string; day: Day; pointId: string; temp: number; humidity: number | null; ok: boolean; action: string | null; by: string }
 export interface FoodSample { id: string; orderId: string; takenDay: Day; grams: number; keepUntil: Day; discardedDay: Day | null; by: string }
 export interface DutyLog { id: string; dutyId: string; day: Day; evidence: string; by: string }
@@ -307,6 +328,7 @@ export interface AppState {
   kitchenDays: KitchenDay[]
   suppliers: Supplier[]
   purchases: PurchaseOrder[]
+  supplierDocs: SupplierDoc[]
   tempPoints: TempPoint[]
   qualityChecks: QualityCheck[]
   dishTemps: DishTemp[]

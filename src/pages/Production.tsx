@@ -6,12 +6,13 @@ import { sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
 import { kitchenLine, shortagesOf } from '../domain/kitchen'
 import { activeDay } from '../domain/kitchenDay'
-import { canTaste, dishLimit, dishTempOk, dishTempsOf, qualityOf, recheckAt, recipeOf, serveLimits, wasteReasons } from '../domain/production'
+import { canTaste, dishTempsOf, qualityOf, recipeOf, serveLimits, tempOk, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
-import { dishStages, meals, type AppState, type DishStage, type ProductionOrder } from '../domain/types'
+import { meals, type AppState, type ProductionOrder } from '../domain/types'
+import { dataUrl, type Packed } from '../files'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { Chips, ingredientName, Modal, Empty, Err, Field, Meter, Num, num, personName, Table, Tag } from '../ui'
+import { Chips, ingredientName, Modal, Empty, Err, Field, Meter, Num, num, OpenFile, personName, PickFile, Table, Tag } from '../ui'
 
 export const orderTag = (o: ProductionOrder) =>
   o.status === 'done' ? <Tag tone="good">✓ Дууссан</Tag> : o.status === 'started' ? <Tag tone="warn">Хийж байна</Tag> : o.status === 'cancelled' ? <Tag>Цуцалсан</Tag> : <Tag>Хүлээж буй</Tag>
@@ -36,7 +37,7 @@ function Assign({ o }: { o: ProductionOrder }) {
 function Steps({ s, o }: { s: AppState; o: ProductionOrder }) {
   const steps: [string, boolean][] = [
     ['Хариуцагч', !!o.assigneeId], ['Орц', o.status !== 'planned' || !shortagesOf(s, o).length], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
-    ['Чанар', !!qualityOf(s, o.id)?.ok], ['Хэм', !!dishTempsOf(s, o.id, 'serve').at(-1)?.ok], ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
+    ['Чанар', !!qualityOf(s, o.id)?.ok], ['Хэм', !!dishTempsOf(s, o.id).at(-1)?.ok], ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
   ]
   return <ol className="steps">{steps.map(([name, ok]) => <li key={name} className={ok ? 'done' : ''}><span aria-hidden="true">{ok ? '✓' : ''}</span>{name}<span className="sr">{ok ? ': болсон' : ': болоогүй'}</span></li>)}</ol>
 }
@@ -85,31 +86,31 @@ function Quality({ o }: { o: ProductionOrder }) {
   )
 }
 
-/** Гүний хэм: болсон үед, олгож байх үед. Хэдэн ч удаа (А/406, 8.3, 8.4) */
+/** Олгох үеийн хэм, термометрийн зурагтай. Нэг удаа хангалттай (А/406, 8.3, 8.4) */
 function DishTemps({ o }: { o: ProductionOrder }) {
   const { s, allow } = useStore()
-  const { error, act } = useRun()
-  const kind = recipeOf(s, o).serve, logs = dishTempsOf(s, o.id), served = dishTempsOf(s, o.id, 'serve').at(-1), last = logs.at(-1)
-  const [stage, setStage] = useState<DishStage>(kind === 'cold' || logs.length ? 'serve' : 'cook')
+  const { error, send, busy } = useRun()
+  const kind = recipeOf(s, o).serve, logs = dishTempsOf(s, o.id), last = logs.at(-1)
+  const [again, setAgain] = useState(false)
   const [temp, setTemp] = useState('')
   const [action, setAction] = useState('')
-  const open = o.status === 'started', t = num(temp), bad = Number.isFinite(t) && !dishTempOk(kind, stage, t)
+  const [photo, setPhoto] = useState<Packed | null>(null)
+  const open = o.status === 'started' && allow('production', 'edit'), t = num(temp), bad = Number.isFinite(t) && !tempOk(kind, t)
   if (!open && !logs.length) return null
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); act(logDishTemp(o.id, stage, t, bad ? action : ''), () => { setTemp(''); setAction(''); setStage('serve') }) }}>
-      <h2>Хоолны хэм</h2>
-      {logs.length > 0 && <ul className="list">{logs.map((x) => <li key={x.id}><div><span><b>{x.temp}°C</b> {dishStages[x.stage].toLowerCase()}<small>{timeUb(x.at)}, {personName(s, x.by)}{x.action && ` · ${x.action}`}</small></span>{x.ok ? <Tag tone="good">✓ нормт</Tag> : <Tag tone="bad">! гадуур</Tag>}</div></li>)}</ul>}
-      {open && last && !last.ok && <p className="note">Сүүлийн хэм нормоос гадуур. Засаад дахин хэмжинэ.</p>}
-      {open && served?.ok && last?.ok && <p className="muted">Олгосоор байвал {timeUb(recheckAt(served)).slice(11)} гэхэд дахин хэмжинэ.</p>}
-      {open && allow('production', 'edit') && <>
-        {kind !== 'cold' && <Chips label="Хэзээ" value={stage} onChange={setStage} items={Object.entries(dishStages) as [DishStage, string][]} />}
+    <form className="panel" onSubmit={(e) => { e.preventDefault(); if (photo) void send([photo], ([id]) => logDishTemp(o.id, t, bad ? action : '', id!), () => { setTemp(''); setAction(''); setPhoto(null); setAgain(false) }) }}>
+      <h2>Олгох хэм</h2>
+      {logs.length > 0 && <ul className="list">{logs.map((x) => <li key={x.id}><div><span><b>{x.temp}°C</b> {x.ok ? <Tag tone="good">✓ нормт</Tag> : <Tag tone="bad">! гадуур</Tag>}<small>{timeUb(x.at)}, {personName(s, x.by)}{x.action && ` · ${x.action}`}</small></span>{x.photoId && <OpenFile id={x.photoId} label="Зураг" />}</div></li>)}</ul>}
+      {open && last?.ok && !again ? <p><button type="button" onClick={() => setAgain(true)}>Дахин хэмжих</button></p> : open && <>
+        {last && !last.ok && <p className="note">Нормоос гадуур байна. Засаад дахин хэмжинэ.</p>}
         <div className="fields">
-          <Field label={`Гүний хэм, °C (${dishLimit(kind, stage)})`}><Num value={temp} onChange={setTemp} className={bad ? 'bad' : ''} /></Field>
+          <Field label={`Гүний хэм, °C (${serveLimits[kind].text})`}><Num value={temp} onChange={setTemp} className={bad ? 'bad' : ''} /></Field>
           {bad && <Field label="Нормоос гадуур. Юу хийв?"><input value={action} maxLength={300} onChange={(e) => setAction(e.target.value)} /></Field>}
         </div>
-        <p className="muted">Термометрээ эхлээд халдваргүйтгэнэ. Тасалгааны хэмд 2 цагаас удсан хоолыг устгана. А/406, 8.4, 8.7</p>
+        {photo && <img className="photo small" src={dataUrl(photo)} alt="Термометрийн зураг" />}
+        <PickFile camera label={photo ? 'Дахин дарах' : 'Термометрийн зураг дарах'} onPick={([f]) => setPhoto(f!)} />
         <Err>{error}</Err>
-        <button className="primary" disabled={!temp.trim()}>Хэм бүртгэх</button>
+        <div className="actions"><button className="primary" disabled={!temp.trim() || !photo || busy}>{busy ? 'Хадгалж байна…' : 'Хэм бүртгэх'}</button></div>
       </>}
     </form>
   )

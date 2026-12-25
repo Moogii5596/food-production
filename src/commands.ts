@@ -3,6 +3,7 @@
 import { accessLabels, modules, setAccess as changeAccess, type Access, type Module } from './domain/access'
 import { isDay } from './domain/dates'
 import { fail } from './domain/errors'
+import * as expiry from './domain/expiry'
 import * as facility from './domain/facility'
 import * as hygiene from './domain/hygiene'
 import * as inspection from './domain/inspection'
@@ -17,7 +18,7 @@ import * as selfcheck from './domain/selfcheck'
 import * as staffing from './domain/staffing'
 import * as stock from './domain/stock'
 import { terminationReasons, type TerminationReason } from './domain/termination'
-import { dishStages, meals, serveKinds, shiftKinds, supplyGroups, type Answer, type CheckAnswer, type Command, type DishStage, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
+import { docKinds, meals, serveKinds, shiftKinds, supplyGroups, type Answer, type CheckAnswer, type Command, type DocKind, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
 
 type Check<T> = (v: unknown) => T
 const bad = (): never => fail('Илгээсэн мэдээллийн хэлбэр буруу байна')
@@ -76,7 +77,7 @@ const table = {
   assignOrder: cmd(production.assignOrder, id, maybe(id)),
   startOrder: cmd(production.startOrder, id, obj({ present: list(id), missing: list(id), note: text(300) })),
   finishOrder: cmd(production.finishOrder, id, obj({ made: num, served: num, wasteReason: text() })),
-  logDishTemp: cmd(production.logDishTemp, id, keysOf<DishStage>(dishStages), num, text(500)),
+  logDishTemp: cmd(production.logDishTemp, id, num, text(500), id),
   // Үлдэгдэл бууж, хэрэгцээ өсөж болох команд бүр (цэс батлах ч мөн) автомат захиалгыг шалгана
   setStockLevels: cmd(purchasing.thenOrder(stock.setStockLevels), id, obj({ min: num, max: num, supplierId: maybe(id) })),
   setReserveDays: cmd(purchasing.thenOrder(reserve.setReserveDays), list(obj<reserve.ReserveInput>({ ingredientId: id, minDays: num, maxDays: num, supplierId: maybe(id) }))),
@@ -97,7 +98,10 @@ const table = {
   createPurchase: cmd(purchasing.createPurchase, obj({ supplierId: id, dueDay: day, lines: list(obj({ ingredientId: id, qty: num, price: num })) })),
   approvePurchase: cmd(purchasing.approvePurchase, id, num),
   cancelPurchase: cmd(purchasing.cancelPurchase, id),
-  receivePurchase: cmd(purchasing.thenOrder(purchasing.receivePurchase), id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day) })), checks, note: text(500) })),
+  receivePurchase: cmd(purchasing.thenOrder(purchasing.receivePurchase), id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day), madeDay: maybe(day) })), checks, note: text(500) })),
+  addSupplierDoc: cmd(purchasing.addSupplierDoc, obj<purchasing.DocInput>({ supplierId: id, purchaseId: maybe(id), kind: keysOf<DocKind>(docKinds), note: text(300), fileIds: list(id, 10), until: maybe(day) })),
+  removeSupplierDoc: cmd(purchasing.removeSupplierDoc, id),
+  discardExpired: cmd(purchasing.thenOrder(expiry.discardExpired), keysOf<expiry.Place>(expiry.places), id),
   payPurchase: cmd(purchasing.payPurchase, id),
   logTemps: cmd(hygiene.logTemps, list(obj<hygiene.TempInput>({ pointId: id, temp: num, humidity: maybe(num), action: text(500) }), 50)),
   savePoint: cmd(hygiene.savePoint, maybe(id), obj<hygiene.PointInput>({ name: text(100), min: maybe(num), max: num, minHumidity: maybe(num), maxHumidity: maybe(num) })),
@@ -142,6 +146,6 @@ export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
   saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, logDishTemp, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
   kitchenWriteOff, countKitchen, kitchenGone, openDay, handOver, closeDay, acceptHandover, writeOff, recordCount,
-  saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemps, savePoint, retirePoint, checkQuality, reportViolation, fixViolation, verifyViolation, checkHealth, takeSample, discardSample, completeDuty, saveDoc,
+  saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, addSupplierDoc, removeSupplierDoc, discardExpired, logTemps, savePoint, retirePoint, checkQuality, reportViolation, fixViolation, verifyViolation, checkHealth, takeSample, discardSample, completeDuty, saveDoc,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,
 } = commands

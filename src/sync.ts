@@ -22,7 +22,7 @@ export const tables: Record<string, Spec> = {
     set: (s, rows) => ({ ...s, certs: Object.fromEntries(rows.map(({ employeeId, ...c }) => [employeeId, c])) as unknown as AppState['certs'] }),
   },
   shifts: field('shifts'), suppliers: field('suppliers'), ingredients: field('ingredients'), recipes: field('recipes', 'id', 'version'),
-  menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), quality_checks: field('qualityChecks'), dish_temps: field('dishTemps'), purchase_orders: field('purchases'), stock_moves: field('moves'),
+  menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), quality_checks: field('qualityChecks'), dish_temps: field('dishTemps'), purchase_orders: field('purchases'), supplier_docs: field('supplierDocs'), stock_moves: field('moves'),
   stock_counts: field('counts'), kitchen_slips: field('kitchenSlips'), kitchen_moves: field('kitchenMoves'), kitchen_counts: field('kitchenCounts'), kitchen_days: field('kitchenDays'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
   duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'), violations: field('violations'), health_checks: field('healthChecks'),
   equipment: field('equipment'), maintenance: field('maintenance'), supplies: field('supplies'), supply_moves: field('supplyMoves'),
@@ -86,6 +86,8 @@ export function redactor(s: AppState, userId: string) {
       if (name === 'shifts' && row.employeeId !== userId) return null
     }
     if (!prices) {
+      // Гэрээнд үнэ байдаг
+      if (name === 'supplier_docs') return null
       if (name === 'ingredients') return { ...row, pricePerBase: 0, prices: [] }
       if (name === 'production_orders') return { ...row, normCost: 0, norm: (row.norm as Row[]).map((n) => ({ ...n, price: 0 })) }
       if (name === 'maintenance') return { ...row, cost: null }

@@ -67,7 +67,7 @@ export function demoState(today: Day): AppState {
       at(day, 5, user.keeper, purchasing.receivePurchase(p.id, {
         lines: p.lines.map((l, i) => {
           const days = shelfDays[unitOf(l.ingredientId).group]
-          return { ingredientId: l.ingredientId, received: short && i === 0 ? l.qty * 0.9 : l.qty, expiry: addDays(day, days ?? 180) }
+          return { ingredientId: l.ingredientId, received: short && i === 0 ? l.qty * 0.9 : l.qty, expiry: addDays(day, days ?? 180), madeDay: addDays(day, -2) }
         }),
         checks: purchasing.receiveChecks.map(({ id }) => ({ id, ok: true })), note: short ? 'Нэг бараа 10% дутуу ирсэн' : '',
       }))
@@ -128,9 +128,8 @@ export function demoState(today: Day): AppState {
       const soup = production.recipeOf(s, o).serve === 'soup'
       const hot = Math.round((soup ? 78 : 69) + rnd() * 5)
       const cool = day === addDays(thisWeek, -6) && evening
-      at(day, evening ? 17.4 : 11.4, cook, production.logDishTemp(o.id, 'cook', hot + 10, ''))
-      if (cool) at(day, 17.8, cook, production.logDishTemp(o.id, 'serve', 71, 'Дахин буцалгасан'))
-      at(day, evening ? 18 : 12, cook, production.logDishTemp(o.id, 'serve', cool ? 82 : hot, ''))
+      if (cool) at(day, 17.8, cook, production.logDishTemp(o.id, 71, 'Дахин буцалгасан', 'demo'))
+      at(day, evening ? 18 : 12, cook, production.logDishTemp(o.id, cool ? 82 : hot, '', 'demo'))
       at(day, evening ? 18.8 : 12.8, cook, production.finishOrder(o.id, {
         made: o.portions, served, wasteReason: served < o.portions ? (rnd() < 0.7 ? 'Хүн цөөн ирсэн' : 'Илүү хийсэн') : '',
       }))
@@ -216,5 +215,6 @@ export function demoState(today: Day): AppState {
   }
   at(addDays(today, -3), 18, user.keeper, facility.writeOffSupply(s.supplies.find((x) => x.name === 'Хоолны таваг')!.id, 14, 'Хагарсан'))
 
-  return { ...s, audit: [...s.audit].sort((a, b) => a.at.localeCompare(b.at)) }
+  // Demo түүхэнд зураг байхгүй
+  return { ...s, dishTemps: s.dishTemps.map((x) => ({ ...x, photoId: null })), audit: [...s.audit].sort((a, b) => a.at.localeCompare(b.at)) }
 }

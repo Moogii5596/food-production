@@ -1,7 +1,7 @@
--- Хоолны гүний хэмийн бүртгэл (болсон, олгох үед), бараа хүлээн авах шалгалт.
+-- Хоолны гүний хэмийн бүртгэл (олгох үед), бараа хүлээн авах шалгалт.
 create table food_production.dish_temps (
   site_id uuid not null, seq bigint generated always as identity,
-  id text not null, at timestamptz not null, day date not null, order_id text not null, stage text not null check (stage in ('cook', 'serve')),
+  id text not null, at timestamptz not null, day date not null, order_id text not null,
   temp numeric not null, ok boolean not null, action text, by text not null,
   primary key (site_id, id), check (ok or action is not null),
   foreign key (site_id, order_id) references food_production.production_orders deferrable initially deferred

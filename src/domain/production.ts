@@ -1,8 +1,9 @@
 import { can, log, require } from './access'
 import { fail, need, nonNegative } from './errors'
 import { requireOpen } from './kitchenDay'
-import { takeForOrder, useNorm, type StartInput } from './kitchen'
-import { dishStages, type AppState, type Command, type Ctx, type DishStage, type DishTemp, type ProductionOrder, type QualityCheck, type ServeKind } from './types'
+import { kitchenLine, takeForOrder, useNorm, type StartInput } from './kitchen'
+import { expiredQty, tiny } from './stock'
+import type { AppState, Command, Ctx, DishTemp, ProductionOrder, QualityCheck, ServeKind } from './types'
 
 /** Олгох хэм. Эх: MNS 4946:2019, 11.4; А/406, 8.3, 8.4. Зөрсөн газар хатууг нь авав. */
 export const serveLimits: Record<ServeKind, { min?: number; max?: number; text: string }> = {
@@ -14,14 +15,7 @@ export const tempOk = (kind: ServeKind, t: number) => {
   const { min, max } = serveLimits[kind]
   return (min === undefined || t >= min) && (max === undefined || t <= max)
 }
-/** Болсон үеийн гүний хэм. Эх: MNS CAC/RCP 39:2011 (махны гүн). Махгүй халуун хоолонд ч хэрэглэсэн нь манай сонголт. */
-export const cookMin = 74
-export const dishLimit = (kind: ServeKind, stage: DishStage) => (stage === 'cook' ? `${cookMin}°C-аас доошгүй` : serveLimits[kind].text)
-export const dishTempOk = (kind: ServeKind, stage: DishStage, t: number) => (stage === 'cook' ? t >= cookMin : tempOk(kind, t))
-export const dishTempsOf = (s: AppState, orderId: string, stage?: DishStage) => s.dishTemps.filter((x) => x.orderId === orderId && (!stage || x.stage === stage))
-/** Олгож байх үед дахин хэмжих хугацаа. Дүрэмд давтамж заагаагүй; 8.4-ийн 2 цагаас авсан санал. */
-export const recheckHours = 2
-export const recheckAt = (x: DishTemp) => new Date(Date.parse(x.at) + recheckHours * 3600000).toISOString()
+export const dishTempsOf = (s: AppState, orderId: string) => s.dishTemps.filter((x) => x.orderId === orderId)
 export const wasteReasons = ['Илүү хийсэн', 'Хүн цөөн ирсэн', 'Чанар шаардлага хангаагүй', 'Түлэгдсэн, гэмтсэн', 'Бусад']
 
 export const recipeOf = (s: AppState, o: Pick<ProductionOrder, 'recipeId' | 'version'>) =>
@@ -53,6 +47,8 @@ export const startOrder = (id: string, f: StartInput): Command => (s, c) => {
   if (!o.assigneeId) fail('Эхлээд хариуцагч онооно уу')
   if (o.day > c.today) fail('Ирээдүйн даалгаврыг эхлүүлэхгүй')
   requireOpen(s, c.today, o.day)
+  const old = o.norm.find((n) => expiredQty(kitchenLine(s, n.ingredientId), c.today) > tiny(s.ingredients.find((i) => i.id === n.ingredientId)!.unit))
+  if (old) fail(`«${s.ingredients.find((i) => i.id === old.ingredientId)!.name}»: гал тогоонд хугацаа дууссан бараа байна. Эхлээд актална уу`)
   const { moves, shortages, shortNote } = takeForOrder(s, c, o, f)
   return log(putOrder({ ...s, kitchenMoves: [...s.kitchenMoves, ...moves] }, { ...o, status: 'started', shortages, shortNote }), c,
     `Даалгавар ${label(s, o)}: эхлэв${shortages.length ? `, ${shortages.length} орц дутуу: ${shortNote}` : ''}`)
@@ -71,18 +67,18 @@ export const checkQuality = (id: string, ok: boolean, note: string): Command => 
   const x: QualityCheck = { id: c.id(), at: c.now, day: c.today, orderId: id, ok, note: note.trim() || null, by: c.userId }
   return log({ ...s, qualityChecks: [...s.qualityChecks, x] }, c, `Чанарын шалгалт ${label(s, o)}: ${ok ? 'зөвшөөрөв' : `зөвшөөрөөгүй, ${note.trim()}`}`)
 }
-/** Хоолны гүний хэм. Эх: А/406, 6.11, 8.3, 8.4, 10.1 */
-export const logDishTemp = (id: string, stage: DishStage, temp: number, action: string): Command => (s, c) => {
+/** Олгох үеийн гүний хэм, термометрийн зурагтай. Эх: А/406, 8.3, 8.4, 10.1 */
+export const logDishTemp = (id: string, temp: number, action: string, photoId: string): Command => (s, c) => {
   require(s, c, 'production', 'edit')
   const o = findOrder(s, id), kind = recipeOf(s, o).serve
   if (o.status !== 'started') fail('Хийж байгаа хоолны хэмийг л бүртгэнэ')
-  if (stage === 'cook' && kind === 'cold') fail('Хүйтэн хоолонд болсон үеийн хэм хэмжихгүй')
-  if (stage === 'serve' && qualityOf(s, id)?.ok === false) fail('Чанарын шалгалтаар зөвшөөрөөгүй хоолыг олгохгүй. Дахин шалгуулна уу')
+  if (qualityOf(s, id)?.ok === false) fail('Чанарын шалгалтаар зөвшөөрөөгүй хоолыг олгохгүй. Дахин шалгуулна уу')
   if (!Number.isFinite(temp) || temp < -10 || temp > 120) fail('Хэм буруу байна')
-  const ok = dishTempOk(kind, stage, temp)
-  if (!ok && !action.trim()) fail(`Норм ${dishLimit(kind, stage)}. Авсан арга хэмжээг бичнэ үү`)
-  const x: DishTemp = { id: c.id(), at: c.now, day: c.today, orderId: id, stage, temp, ok, action: action.trim() || null, by: c.userId }
-  return log({ ...s, dishTemps: [...s.dishTemps, x] }, c, `Хоолны хэм ${label(s, o)}: ${dishStages[stage].toLowerCase()} ${temp}°C${ok ? '' : ', НОРМООС ГАДУУР'}`)
+  const ok = tempOk(kind, temp)
+  if (!ok && !action.trim()) fail(`Норм ${serveLimits[kind].text}. Авсан арга хэмжээг бичнэ үү`)
+  if (!photoId) fail('Термометрийн зургийг дарж оруулна уу')
+  const x: DishTemp = { id: c.id(), at: c.now, day: c.today, orderId: id, temp, ok, action: action.trim() || null, photoId, by: c.userId }
+  return log({ ...s, dishTemps: [...s.dishTemps, x] }, c, `Хоолны хэм ${label(s, o)}: ${temp}°C${ok ? '' : ', НОРМООС ГАДУУР'}`)
 }
 export interface FinishInput { made: number; served: number; wasteReason: string }
 /** Хийсэн − гарсан = хаясан. Халуун хоолны үлдэгдлийг хонуулахгүй (А/406, 8.8). Олгосон бол хэм хэмжсэн байна. */
@@ -96,7 +92,7 @@ export const finishOrder = (id: string, f: FinishInput): Command => (s, c) => {
   const waste = f.made - f.served
   if (f.served > 0 && qualityOf(s, id)?.ok === false) fail('Чанарын шалгалтаар зөвшөөрөөгүй хоолыг олгохгүй. Дахин шалгуулна уу')
   if (waste > 0 && !f.wasteReason) fail(`${waste} порц хаягдсан шалтгааныг сонгоно уу`)
-  const measured = dishTempsOf(s, id, 'serve'), temps = measured.map((x) => x.temp)
+  const measured = dishTempsOf(s, id), temps = measured.map((x) => x.temp)
   if (f.served > 0 && !temps.length) fail('Олгох үеийн хэмийг хэмжиж бүртгэнэ үү')
   const worst = recipeOf(s, o).serve === 'cold' ? Math.max(...temps) : Math.min(...temps)
   const next: ProductionOrder = {

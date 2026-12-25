@@ -29,6 +29,8 @@ const deps: Deps = {
     const r = await one<string | null>('public.food_production_save_site($1::uuid, $2::bigint, $3::text::jsonb, $4::text::jsonb)', site, version, json(settings), json(changes))
     return r === null ? null : Number(r)
   },
+  saveFile: (site, id, by, f) => one('public.food_production_save_file($1::uuid, $2, $3, $4, $5)', site, id, by, f.mime, f.data),
+  readFile: (site, id) => one('public.food_production_read_file($1::uuid, $2)', site, id),
 }
 Deno.serve(async (req) => {
   // Ажиллаж байгаа эсэхийг шалгах: бааз хариулж байна уу. Өгөгдөл буцаахгүй.

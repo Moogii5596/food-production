@@ -6,7 +6,7 @@ import { withPrice } from './recipes'
 import { kitchenNeed } from './kitchen'
 import { stockLevels } from './reserve'
 import { receiptMove } from './stock'
-import type { AppState, CheckAnswer, Command, Ctx, Ingredient, PurchaseOrder, Supplier } from './types'
+import { docKinds, type AppState, type CheckAnswer, type Command, type Ctx, type Ingredient, type PurchaseOrder, type Supplier, type DocKind, type SupplierDoc } from './types'
 
 export const purchaseTotal = (s: AppState, p: PurchaseOrder, received = false) => p.lines.reduce((n, l) => {
   const unit = s.ingredients.find((i) => i.id === l.ingredientId)?.unit
@@ -20,6 +20,23 @@ export const saveSupplier = (id: string | null, f: Omit<Supplier, 'id'>): Comman
   const next: Supplier = { id: id ?? c.id(), name: cleanName(f.name) || fail('Нийлүүлэгчийн нэр оруулна уу'), phone: f.phone.trim() }
   const suppliers = id ? s.suppliers.map((x) => (x.id === id ? next : x)) : [...s.suppliers, next]
   return log({ ...s, suppliers }, c, `Нийлүүлэгч «${next.name}»`)
+}
+
+export interface DocInput { supplierId: string; purchaseId: string | null; kind: DocKind; note: string; fileIds: string[]; until: Day | null }
+export const addSupplierDoc = (f: DocInput): Command => (s, c) => {
+  require(s, c, 'stock', 'edit')
+  const supplier = need(s.suppliers.find((x) => x.id === f.supplierId), 'Нийлүүлэгч олдсонгүй')
+  if (f.purchaseId && s.purchases.find((p) => p.id === f.purchaseId)?.supplierId !== f.supplierId) fail('Захиалга энэ нийлүүлэгчийнх биш')
+  if (!f.fileIds.length) fail('Зураг эсвэл PDF оруулна уу')
+  if (f.fileIds.length > 10) fail('Нэг бичигт 10 хүртэл хуудас оруулна')
+  if (f.until && f.until < c.today) fail('Хүчинтэй хугацаа нь дууссан байна')
+  const x: SupplierDoc = { ...f, id: c.id(), at: c.now, day: c.today, note: f.note.trim() || null, by: c.userId, removedDay: null, removedBy: null }
+  return log({ ...s, supplierDocs: [...s.supplierDocs, x] }, c, `${supplier.name}: ${docKinds[f.kind].toLowerCase()} нэмэв`)
+}
+export const removeSupplierDoc = (id: string): Command => (s, c) => {
+  require(s, c, 'stock', 'edit')
+  const x = need(s.supplierDocs.find((y) => y.id === id && !y.removedDay), 'Бичиг баримт олдсонгүй')
+  return log({ ...s, supplierDocs: s.supplierDocs.map((y) => (y === x ? { ...x, removedDay: c.today, removedBy: c.userId } : y)) }, c, `Нийлүүлэгчийн бичгийг хүчингүй болгов: ${docKinds[x.kind].toLowerCase()}`)
 }
 
 export interface PurchaseInput { supplierId: string; dueDay: Day; lines: { ingredientId: string; qty: number; price: number }[] }
@@ -60,7 +77,7 @@ export const receiveChecks = [
   { id: 'rc-date', text: 'Хэрэглэх хугацаа дуусаагүй' },
   { id: 'rc-docs', text: 'Дагалдах бичиг, гэрчилгээтэй' },
 ]
-export interface ReceiveInput { lines: { ingredientId: string; received: number; expiry: Day | null }[]; checks: CheckAnswer[]; note: string }
+export interface ReceiveInput { lines: { ingredientId: string; received: number; expiry: Day | null; madeDay: Day | null }[]; checks: CheckAnswer[]; note: string }
 /** Баталсан хүн өөрөө хүлээж авахгүй. Ирсэн үнэ нь орцын шинэ үнэ болно. */
 export const receivePurchase = (id: string, f: ReceiveInput): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
@@ -80,8 +97,10 @@ export const receivePurchase = (id: string, f: ReceiveInput): Command => (s, c) 
   if (lines.every((l) => l.received === 0)) fail('Юу ч ирээгүй бол захиалгыг цуцална уу')
   const complete = lines.every((l) => l.received >= l.qty)
   if ((!qualityOk || !complete) && !f.note.trim()) fail('Дутуу эсвэл чанарын асуудалтай бол тайлбар бичнэ үү')
-  const moves = lines.filter((l) => l.received > 0).map((l) =>
-    receiptMove(c, l.ingredientId, l.received, l.price, f.lines.find((x) => x.ingredientId === l.ingredientId)!.expiry, p.id))
+  const moves = lines.filter((l) => l.received > 0).map((l) => {
+    const x = f.lines.find((y) => y.ingredientId === l.ingredientId)!
+    return receiptMove(c, l.ingredientId, l.received, l.price, x.expiry, p.id, x.madeDay)
+  })
   const price = new Map(lines.filter((l) => l.received > 0).map((l) => [l.ingredientId, l.price]))
   const ingredients = s.ingredients.map((i) => (price.has(i.id) ? withPrice(i, c.today, price.get(i.id)!) : i))
   const next = put({ ...s, ingredients, moves: [...s.moves, ...moves] },

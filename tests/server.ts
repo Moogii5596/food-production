@@ -22,6 +22,8 @@ export async function testServer(...migrations: string[]) {
       const r = (await one<{ r: number | null }>('select public.food_production_save_site($1, $2, $3::jsonb, $4::jsonb) r', [s, v, settings && JSON.stringify(settings), JSON.stringify(changes)]))!.r
       return r === null ? null : Number(r)
     },
+    saveFile: (s, id, by, f) => one('select public.food_production_save_file($1, $2, $3, $4, $5)', [s, id, by, f.mime, f.data]),
+    readFile: async (s, id) => (await one<{ r: Awaited<ReturnType<Deps['readFile']>> }>('select public.food_production_read_file($1, $2) r', [s, id]))!.r,
   }
   const owner = 'owner@example.test'
   return { pg, one, site, owner, deps, handle: (req: Request) => handle(req, deps) }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { can } from './domain/access'
 import { todayUb } from './domain/dates'
 import type { AppState } from './domain/types'
+import type { StoredFile } from './domain/files'
 import { Context, type Store } from './store'
 import { applyChanges, type Changes } from './sync'
 
@@ -20,14 +21,14 @@ export const signIn = () => auth.signInWithOAuth({
 const endpoint = `${url}/functions/v1/food_production_api${env.VITE_SUPABASE_REGION ? `?forceFunctionRegion=${env.VITE_SUPABASE_REGION}` : ''}`
 
 export class ApiError extends Error { constructor(readonly code: string, message: string) { super(message) } }
-export async function api<T>(body: object): Promise<T> {
+export async function api<T>(body: object, seconds = 20): Promise<T> {
   const { data } = await auth.getSession()
   if (!data.session) throw new ApiError('signed_out', 'Дахин нэвтэрнэ үү')
   let r: Response
   try {
     r = await fetch(endpoint, {
       method: 'POST', headers: { authorization: `Bearer ${data.session.access_token}`, apikey: key, 'content-type': 'application/json' },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(20000),
+      body: JSON.stringify(body), signal: AbortSignal.timeout(seconds * 1000),
     })
   } catch { throw new ApiError('offline', 'Сервертэй холбогдсонгүй. Хадгалагдсан эсэхийг шалгаад дахин оролдоно уу.') }
   const answer = await r.json().catch(() => null) as (T & { error?: string; code?: string }) | null
@@ -101,6 +102,8 @@ export function OnlineProvider({ first, onBlocked, children }: { first: Loaded; 
       inFlight.current.set(id, job)
       return job
     },
+    upload: async ({ mime, data: content }) => (await api<{ id: string }>({ action: 'upload', mime, data: content }, 90)).id,
+    file: (id) => api<StoredFile>({ action: 'file', id }, 90),
     online: {
       notice,
       signOut: () => { void auth.signOut({ scope: 'local' }) },

@@ -7,10 +7,11 @@ import { foodHandlers, healthOf, violationState } from './inspection'
 import { activeDay } from './kitchenDay'
 import { countEveryDays, fullCounts, isFound, kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
+import { expiryRows } from './expiry'
 import { dishTempsOf, qualityOf, recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
 import { certNames } from './staffing'
-import { shiftKinds, type AppState, type Certs, type Meal } from './types'
+import { docKinds, shiftKinds, type AppState, type Certs, type Meal } from './types'
 import type { Module } from './access'
 
 const done = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status === 'done' && inRange(o.day, from, to))
@@ -209,8 +210,13 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (openHandover(s)) add('mid', 'production', '#kitchen', 'Ээлжийг дараагийн ээлж хүлээж аваагүй')
 
   const stock = stockReport(s, today)
-  for (const r of stock.filter((x) => x.expired)) add('high', 'stock', '#stock', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дууссан, акт хийнэ`)
-  for (const r of stock.filter((x) => x.expiring)) add('mid', 'stock', '#stock', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дуусна`)
+  for (const r of stock.filter((x) => x.expired)) add('high', 'stock', '#stock-expiry', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дууссан, акт хийнэ`)
+  for (const r of stock.filter((x) => x.expiring)) add('mid', 'stock', '#stock-expiry', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дуусна`)
+  for (const r of expiryRows(s, today)) if (r.place === 'kitchen' && r.left !== null && r.left <= 3) add(r.left < 0 ? 'high' : 'mid', 'production', '#kitchen-stock', `Гал тогоонд ${r.ingredient.name}: хугацаа ${r.expiry}-нд ${r.left < 0 ? 'дууссан, актална' : 'дуусна'}`)
+  for (const d of s.supplierDocs) if (d.until && !d.removedDay && daysBetween(today, d.until) <= 30) {
+    const left = daysBetween(today, d.until)
+    add(left <= 7 ? 'high' : 'mid', 'stock', '#stock-suppliers', `${s.suppliers.find((x) => x.id === d.supplierId)?.name}, ${docKinds[d.kind].toLowerCase()}: ${left < 0 ? 'хугацаа дууссан' : `${left} хоногийн дараа дуусна`}`)
+  }
   const low = stock.filter((x) => x.low)
   if (n(low)) add('mid', 'stock', '#stock-purchases', `${n(low)} бараа доод үлдэгдлээс бага: ${low.slice(0, 3).map((x) => x.ingredient.name).join(', ')}${n(low) > 3 ? '…' : ''}`)
   const latePo = s.purchases.filter((p) => p.status === 'approved' && p.dueDay < today)

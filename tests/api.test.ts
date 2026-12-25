@@ -9,6 +9,7 @@ import daysSql from '../supabase/migrations/20261225210000_food_production_kitch
 import inspectionSql from '../supabase/migrations/20261225230000_food_production_inspection.sql?raw'
 import storageSql from '../supabase/migrations/20261226000000_food_production_storage_quality.sql?raw'
 import dishSql from '../supabase/migrations/20261226020000_food_production_dish_temps.sql?raw'
+import filesSql from '../supabase/migrations/20261226040000_food_production_files_expiry.sql?raw'
 import { dayChecks, type DayStep } from '../src/domain/kitchenDay'
 import { purchaseTotal, receiveChecks } from '../src/domain/purchasing'
 import { demoState } from '../src/data/demo'
@@ -21,6 +22,7 @@ import { applyChanges, diff, redactor, redactState, type Changes } from '../src/
 import { post, testServer } from './server'
 
 const today = todayUb()
+const b64 = (bytes: number[]) => btoa(String.fromCharCode(...bytes))
 let srv: Awaited<ReturnType<typeof testServer>>
 const states = new Map<string, { version: number; state: AppState }>()
 const send = async (token: string | null, body: unknown) => {
@@ -56,14 +58,14 @@ const newStaff = async (firstName: string, positionId: string, email: string) =>
 type Staff = Awaited<ReturnType<typeof newStaff>>
 let chef: Staff, keeper: Staff, cook: Staff
 
-beforeAll(async () => { srv = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql); await load(srv.owner) })
+beforeAll(async () => { srv = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql, filesSql); await load(srv.owner) })
 
 describe('зөрүү', () => {
   it('demo төлөв: хүснэгт рүү хадгалаад уншихад яг ижил', async () => {
     const s = demoState(today)
     const empty = { ...s, ...Object.fromEntries(Object.entries(s).filter(([, v]) => Array.isArray(v)).map(([k]) => [k, []])), access: {}, certs: {} } as AppState
     expect(applyChanges(empty, diff(empty, s))).toEqual(s)
-    const other = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql)
+    const other = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql, filesSql)
     const site = (await other.one<{ id: string }>(`insert into sites (slug, name) values ('demo', 'Demo') returning id`))!.id
     const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     const tables = Object.fromEntries(Object.entries(diff(empty, s).tables).map(([t, c]) => [t, { put: c.put!.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), v]))) }]))
@@ -165,7 +167,7 @@ describe('сервер дүрмийг өөрөө шалгана', () => {
     const po = state(keeper.token).purchases[0]!
     await load(srv.owner)
     await okRun(srv.owner, cmd.approvePurchase(po.id, purchaseTotal(state(srv.owner), state(srv.owner).purchases[0]!)))
-    await okRun(keeper.token, cmd.receivePurchase(po.id, { checks: receiveChecks.map(({ id }) => ({ id, ok: true })), note: '', lines: po.lines.map((l) => ({ ingredientId: l.ingredientId, received: l.qty, expiry: addDays(today, 5) })) }))
+    await okRun(keeper.token, cmd.receivePurchase(po.id, { checks: receiveChecks.map(({ id }) => ({ id, ok: true })), note: '', lines: po.lines.map((l) => ({ ingredientId: l.ingredientId, received: l.qty, expiry: addDays(today, 5), madeDay: addDays(today, -1) })) }))
     await load(keeper.token)
     await okRun(keeper.token, cmd.sendToKitchen(kitchenNeed(state(keeper.token), today, today).map((x) => ({ ingredientId: x.ingredient.id, qty: Math.min(x.give, po.lines.find((l) => l.ingredientId === x.ingredient.id)!.qty) }))))
     await load(cook.token)
@@ -185,7 +187,30 @@ describe('сервер дүрмийг өөрөө шалгана', () => {
     await okRun(srv.owner, cmd.savePoint(null, { name: 'Ногооны хөргөгч', min: 1, max: 6, minHumidity: null, maxHumidity: null }))
     await okRun(srv.owner, cmd.retirePoint('sample'))
     expect((await run(cook.token, cmd.finishOrder(order.id, { made: 10, served: 9, wasteReason: 'Бусад' }))).body.error).toMatch('хэмжиж')
-    await okRun(cook.token, cmd.logDishTemp(order.id, 'serve', 70, ''))
+    const jpeg = b64([0xff, 0xd8, 0xff, 0xe0, ...Array<number>(200).fill(7)])
+    const upload = (token: string, mime: string, data: string) => send(token, { action: 'upload', mime, data })
+    expect((await upload(cook.token, 'image/jpeg', btoa('<svg/>'))).status).toBe(422)
+    expect((await upload(cook.token, 'text/html', jpeg)).status).toBe(422)
+    const photo = (await upload(cook.token, 'image/jpeg', jpeg)).body.id as string
+    // Бүртгэлд холбогдоогүй, байхгүй файл
+    expect((await send(cook.token, { action: 'file', id: photo })).status).toBe(404)
+    expect((await run(cook.token, cmd.logDishTemp(order.id, 70, '', 'байхгүй'))).status).toBe(500)
+    await okRun(cook.token, cmd.logDishTemp(order.id, 70, '', photo))
+    await load(keeper.token)
+    expect((await send(cook.token, { action: 'file', id: photo })).body).toEqual({ mime: 'image/jpeg', data: jpeg })
+    expect((await send(keeper.token, { action: 'file', id: photo })).status).toBe(404)
+    // Нийлүүлэгчийн PDF: агуулахын эрхтэй нь нээнэ, тогооч нээхгүй
+    const pdf = btoa('%PDF-1.4 test'), supplierId = state(keeper.token).suppliers[0]!.id
+    const paper = (await upload(keeper.token, 'application/pdf', pdf)).body.id as string
+    const doc = { supplierId, purchaseId: null, kind: 'contract' as const, note: '', fileIds: [paper], until: addDays(today, 5) }
+    expect((await run(cook.token, cmd.addSupplierDoc(doc))).status).toBe(422)
+    expect((await run(keeper.token, cmd.addSupplierDoc({ ...doc, fileIds: ['байхгүй'] }))).status).toBe(500)
+    await okRun(keeper.token, cmd.addSupplierDoc(doc))
+    expect((await send(srv.owner, { action: 'file', id: paper })).body).toEqual({ mime: 'application/pdf', data: pdf })
+    expect((await send(cook.token, { action: 'file', id: paper })).status).toBe(404)
+    await load(cook.token)
+    await okRun(keeper.token, cmd.removeSupplierDoc(state(keeper.token).supplierDocs[0]!.id))
+    await load(cook.token)
     await okRun(cook.token, cmd.finishOrder(order.id, { made: 10, served: 9, wasteReason: 'Бусад' }))
     await load(srv.owner)
     expect(state(srv.owner).orders[0]).toMatchObject({ status: 'done', served: 9, doneBy: cook.employeeId })

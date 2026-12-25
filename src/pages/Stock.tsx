@@ -1,21 +1,23 @@
 import { useState } from 'react'
-import { approvePurchase, cancelPurchase, cancelSlip, createPurchase, payPurchase, receivePurchase, recordCount, returnToStock, saveSupplier, sendToKitchen, setReserveDays, setStockLevels, writeOff } from '../commands'
-import { addDays, isDay, timeUb } from '../domain/dates'
+import { addSupplierDoc, approvePurchase, cancelPurchase, cancelSlip, createPurchase, payPurchase, receivePurchase, recordCount, removeSupplierDoc, returnToStock, saveSupplier, sendToKitchen, setReserveDays, setStockLevels, writeOff } from '../commands'
+import { addDays, daysBetween, isDay, timeUb } from '../domain/dates'
 import { kitchenLine, kitchenNeed } from '../domain/kitchen'
 import { purchaseSuggestions, purchaseTotal, receiveChecks } from '../domain/purchasing'
 import { maxReserveDays, needAhead, suggestedDays } from '../domain/reserve'
 import { stockReport } from '../domain/reports'
-import { moveCost, stockLine, usableQty } from '../domain/stock'
-import { moveTypes, purchaseStatuses, type Ingredient, type PurchaseOrder, type Supplier } from '../domain/types'
+import { moveCost, stockLine, takeLots, usableQty } from '../domain/stock'
+import { docKinds, moveTypes, purchaseStatuses, type DocKind, type Ingredient, type PurchaseOrder, type Supplier } from '../domain/types'
+import type { Packed } from '../files'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, num, personName, Table, Tabs, Tag, toBig, toChecks, YesNoList, type Answers } from '../ui'
+import { ExpiryPage, leftTag } from './Expiry'
+import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, num, OpenFile, personName, PickFile, Table, Tabs, Tag, toBig, toChecks, YesNoList, type Answers } from '../ui'
 
-const tabs: [string, string][] = [['stock', 'Үлдэгдэл'], ['stock-give', 'Гал тогоонд'], ['stock-purchases', 'Захиалга'], ['stock-reserve', 'Нөөц'], ['stock-count', 'Тооллого'], ['stock-moves', 'Хөдөлгөөн'], ['stock-suppliers', 'Нийлүүлэгч']]
+const tabs: [string, string][] = [['stock', 'Үлдэгдэл'], ['stock-give', 'Гал тогоонд'], ['stock-expiry', 'Хугацаа'], ['stock-purchases', 'Захиалга'], ['stock-reserve', 'Нөөц'], ['stock-count', 'Тооллого'], ['stock-moves', 'Хөдөлгөөн'], ['stock-suppliers', 'Нийлүүлэгч']]
 export function StockPages({ sub }: { sub: string }) {
   const { allow } = useStore()
   const edit = allow('stock', 'edit')
-  const page = sub === 'give' && edit ? <Give /> : sub === 'purchases' ? <Purchases /> : sub === 'reserve' && edit ? <Reserve /> : sub === 'count' && edit ? <Count /> : sub === 'moves' ? <Moves /> : sub === 'suppliers' ? <Suppliers /> : <Balance />
+  const page = sub === 'give' && edit ? <Give /> : sub === 'purchases' ? <Purchases /> : sub === 'reserve' && edit ? <Reserve /> : sub === 'count' && edit ? <Count /> : sub === 'expiry' ? <ExpiryPage /> : sub === 'moves' ? <Moves /> : sub === 'suppliers' ? <Suppliers /> : <Balance />
   return <><h1>Агуулах</h1><Tabs items={tabs.filter(([k]) => edit || !['stock-count', 'stock-give', 'stock-reserve'].includes(k))} current={sub ? `stock-${sub}` : 'stock'} />{page}</>
 }
 
@@ -134,7 +136,7 @@ function Give() {
       <div className="head"><h2>Гал тогоонд өгөх бараа</h2><Chips label="Хугацаа" value={until} onChange={(v) => { setUntil(v); reset() }} items={[['0', 'Өнөөдөр'], ['1', 'Маргааш хүртэл']]} /></div>
       {rows.length === 0 ? <Empty>{need.length ? 'Энэ хугацаанд хэрэгтэй бүх бараа гал тогоонд байгаа эсвэл олгогдсон.' : 'Энэ хугацаанд батлагдсан цэс алга.'}</Empty>
         : <Table head={['Бараа', 'Өгөх', 'Агуулахад', 'Гал тогоонд']} rows={rows.map((r) => ({ key: r.ingredient.id, cells: [<>{r.ingredient.name} {r.give > r.free && <Tag tone="bad">! {quantity(r.give - r.free, r.ingredient.unit)} дутна</Tag>}</>,
-            <span className="qty"><Num label={`${r.ingredient.name}: өгөх`} value={r.text} onChange={(v) => setEdits({ ...edits, [r.ingredient.id]: v })} /> {bigUnit(r.ingredient.unit)}</span>, quantity(r.free, r.ingredient.unit), quantity(r.have, r.ingredient.unit)] }))} />}
+            <span className="qty"><Num label={`${r.ingredient.name}: өгөх`} value={r.text} onChange={(v) => setEdits({ ...edits, [r.ingredient.id]: v })} /> {bigUnit(r.ingredient.unit)}</span>, <>{quantity(r.free, r.ingredient.unit)}{(() => { const qty = lines.find((l) => l.ingredientId === r.ingredient.id)?.qty ?? 0, lots = takeLots(stockLine(s, r.ingredient.id).lots, qty, today).taken; return lots.some((l) => l.expiry) && <small>эхлээд: {lots.map((l) => `${quantity(l.qty, r.ingredient.unit)} (${l.expiry ?? 'огноогүй'})`).join(', ')}</small> })()}</>, quantity(r.have, r.ingredient.unit)] }))} />}
       <Err>{error}</Err>
       <div className="actions">
         {rows.length > 0 && <button className="primary" disabled={!count} onClick={() => act(sendToKitchen(lines), reset)}>Олгох ({count})</button>}
@@ -267,6 +269,7 @@ function Purchase({ p }: { p: PurchaseOrder }) {
             const u = s.ingredients.find((i) => i.id === l.ingredientId)?.unit ?? 'г'
             return { key: l.ingredientId, cells: [ingredientName(s, l.ingredientId), quantity(l.qty, u), ...(got ? [<>{quantity(l.received ?? 0, u)}{(l.received ?? 0) < l.qty && ' ▼'}</>] : []), `${money(l.price)}/${bigUnit(u)}`] }
           })} />}
+      {p.status !== 'cancelled' && !receiving && <DocList supplierId={p.supplierId} purchaseId={p.id} />}
       <Err>{error}</Err>
       {!receiving && <div className="actions">
         {p.status === 'draft' && allow('stock', 'approve') && <Confirm className="primary" label="Батлах" ask={`${money(purchaseTotal(s, p))}-ийн захиалга.`} yes="Батлах" onYes={() => act(approvePurchase(p.id, purchaseTotal(s, p)))} />}
@@ -282,15 +285,17 @@ function Receive({ p, onClose }: { p: PurchaseOrder; onClose: () => void }) {
   const { s, today } = useStore()
   const { error, act } = useRun()
   const unit = (id: string) => s.ingredients.find((i) => i.id === id)!.unit
-  const [rows, setRows] = useState(() => p.lines.map((l) => ({ id: l.ingredientId, qty: toBig(l.qty, unit(l.ingredientId)), expiry: '' })))
+  const [rows, setRows] = useState(() => p.lines.map((l) => ({ id: l.ingredientId, qty: toBig(l.qty, unit(l.ingredientId)), expiry: '', madeDay: '' })))
   const [answers, setAnswers] = useState<Answers>({})
   const [note, setNote] = useState('')
   const upd = (id: string, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)))
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { checks: toChecks(answers), note, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)), expiry: isDay(r.expiry) ? r.expiry : null })) }), onClose) }}>
-      <Table head={['Бараа', 'Ирсэн хэмжээ', 'Дуусах огноо']} rows={rows.map((r) => ({ key: r.id, cells: [ingredientName(s, r.id),
+    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { checks: toChecks(answers), note, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)), expiry: isDay(r.expiry) ? r.expiry : null, madeDay: isDay(r.madeDay) ? r.madeDay : null })) }), onClose) }}>
+      <Table head={['Бараа', 'Ирсэн хэмжээ', 'Үйлдвэрлэсэн', 'Дуусах']} rows={rows.map((r) => ({ key: r.id, cells: [ingredientName(s, r.id),
         <span className="qty"><Num label={`${ingredientName(s, r.id)}: ирсэн`} value={r.qty} onChange={(v) => upd(r.id, { qty: v })} /> {bigUnit(unit(r.id))}</span>,
+        <input type="date" max={today} aria-label={`${ingredientName(s, r.id)}: үйлдвэрлэсэн огноо`} value={r.madeDay} onChange={(e) => upd(r.id, { madeDay: e.target.value })} />,
         <input type="date" min={today} aria-label={`${ingredientName(s, r.id)}: дуусах огноо`} value={r.expiry} onChange={(e) => upd(r.id, { expiry: e.target.value })} />] }))} />
+      <p className="muted">Огноо заавал биш. Оруулбал дуусахаас нь өмнө сануулна.</p>
       <YesNoList items={receiveChecks} value={answers} onChange={setAnswers} />
       <p className="muted">«Үгүй» гарсан барааг буцааж, ирсэн хэмжээг нь 0 болгоно. А/406, 7.4</p>
       <Field label="Тайлбар (дутуу, чанаргүй бол заавал)"><input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -338,14 +343,54 @@ function Moves() {
 function Suppliers() {
   const { s, allow } = useStore()
   const [edit, setEdit] = useState<Supplier | 'new' | null>(null)
+  const [docs, setDocs] = useState<Supplier | null>(null)
   return (
     <>
       {allow('stock', 'edit') && <p><button className="primary" onClick={() => setEdit('new')}>+ Нийлүүлэгч</button></p>}
       {edit && <Modal title={edit === 'new' ? 'Шинэ нийлүүлэгч' : edit.name} onClose={() => setEdit(null)}><SupplierForm x={edit === 'new' ? null : edit} onClose={() => setEdit(null)} /></Modal>}
-      <Table head={['Нэр', 'Утас', 'Бараа', 'Захиалга', '']} rows={s.suppliers.map((x) => ({ key: x.id, cells: [x.name, x.phone || '–', s.ingredients.filter((i) => i.supplierId === x.id).length, s.purchases.filter((p) => p.supplierId === x.id).length,
+      {docs && <Modal title={`${docs.name}: бичиг баримт`} onClose={() => setDocs(null)}><DocList supplierId={docs.id} purchaseId={null} /></Modal>}
+      <Table head={['Нэр', 'Утас', 'Бараа', 'Захиалга', 'Бичиг баримт', '']} rows={s.suppliers.map((x) => ({ key: x.id, cells: [x.name, x.phone || '–', s.ingredients.filter((i) => i.supplierId === x.id).length, s.purchases.filter((p) => p.supplierId === x.id).length,
+        <button onClick={() => setDocs(x)} aria-label={`${x.name}: бичиг баримт`}>Бичиг ({s.supplierDocs.filter((d) => d.supplierId === x.id && !d.removedDay).length})</button>,
         allow('stock', 'edit') ? <button onClick={() => setEdit(x)} aria-label={`${x.name} засах`}>Засах</button> : null] }))} />
       <p className="muted">Хугацаа, тоо, чанарын үнэлгээ «Тайлан» хэсэгт бий.</p>
     </>
+  )
+}
+/** Гэрээ, шинжилгээний бичиг: зураг эсвэл PDF. Захиалга дээр бол зөвхөн тэр ирэлтийнх. */
+function DocList({ supplierId, purchaseId }: { supplierId: string; purchaseId: string | null }) {
+  const { s, today, allow } = useStore()
+  const { error, act } = useRun()
+  const [adding, setAdding] = useState(false)
+  const list = s.supplierDocs.filter((d) => d.supplierId === supplierId && !d.removedDay && (!purchaseId || d.purchaseId === purchaseId)).reverse(), edit = allow('stock', 'edit')
+  return (
+    <>
+      {list.length > 0 && <ul className="list">{list.map((d) => <li key={d.id}><div><span><b>{docKinds[d.kind]}</b> {d.until && leftTag(daysBetween(today, d.until))}<small>{d.day}, {personName(s, d.by)}{!purchaseId && d.purchaseId && ` · ${s.purchases.find((p) => p.id === d.purchaseId)?.no}`}{d.note && ` · ${d.note}`}</small>
+        <span className="actions">{d.fileIds.map((f, i) => <OpenFile key={f} id={f} label={d.fileIds.length > 1 ? `Нээх ${i + 1}` : 'Нээх'} />)}{edit && <Confirm label="Хүчингүй" ask="Жагсаалтаас хасна." onYes={() => act(removeSupplierDoc(d.id))} />}</span></span></div></li>)}</ul>}
+      {!list.length && !purchaseId && !adding && <Empty>Бичиг баримт алга.</Empty>}
+      <Err>{error}</Err>
+      {edit && (adding ? <DocForm supplierId={supplierId} purchaseId={purchaseId} onClose={() => setAdding(false)} /> : <p><button type="button" onClick={() => setAdding(true)}>+ {purchaseId ? 'Шинжилгээ, гэрчилгээ' : 'Бичиг баримт'}</button></p>)}
+    </>
+  )
+}
+function DocForm({ supplierId, purchaseId, onClose }: { supplierId: string; purchaseId: string | null; onClose: () => void }) {
+  const { today } = useStore()
+  const { error, send, busy } = useRun()
+  const [kind, setKind] = useState<DocKind>(purchaseId ? 'analysis' : 'contract')
+  const [note, setNote] = useState('')
+  const [until, setUntil] = useState('')
+  const [files, setFiles] = useState<Packed[]>([])
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void send(files, (fileIds) => addSupplierDoc({ supplierId, purchaseId, kind, note, fileIds, until: isDay(until) ? until : null }), onClose) }}>
+      <Chips label="Төрөл" value={kind} onChange={setKind} items={Object.entries(docKinds) as [DocKind, string][]} />
+      <div className="fields">
+        <Field label="Хүчинтэй хугацаа (заавал биш)"><input type="date" min={today} value={until} onChange={(e) => setUntil(e.target.value)} /></Field>
+        <Field label="Тайлбар (заавал биш)"><input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></Field>
+      </div>
+      {files.length > 0 && <ul className="list">{files.map((f, i) => <li key={i}><div><span>{f.name}<small>{Math.max(1, Math.round(f.size / 1000))} КБ</small></span><button type="button" aria-label={`${f.name}: хасах`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></div></li>)}</ul>}
+      <PickFile label={files.length ? '+ Хуудас нэмэх' : 'Зураг эсвэл PDF сонгох'} onPick={(x) => setFiles([...files, ...x].slice(0, 10))} />
+      <Err>{error}</Err>
+      <div className="actions"><button className="primary" disabled={!files.length || busy}>{busy ? 'Хадгалж байна…' : 'Хадгалах'}</button><button type="button" onClick={onClose}>Болих</button></div>
+    </form>
   )
 }
 function SupplierForm({ x, onClose }: { x: Supplier | null; onClose: () => void }) {

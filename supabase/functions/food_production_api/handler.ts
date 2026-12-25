@@ -1,6 +1,7 @@
 // Серверийн цорын ганц хаалга: хэн болохыг шалгаж, эрх, дүрмийг дахин ажиллуулж, нэг дор хадгална.
 import { startState } from '../../../src/data/base'
 import { todayUb } from '../../../src/domain/dates'
+import { canUpload, checkFile, seesFile, type StoredFile } from '../../../src/domain/files'
 import { RuleError } from '../../../src/domain/errors'
 import type { AppState, Ctx } from '../../../src/domain/types'
 import { parseCall } from '../../../src/commands'
@@ -14,6 +15,8 @@ export interface Deps {
   find: (email: string) => Promise<Person[]>
   load: (siteId: string) => Promise<{ version: number; settings: AppState['settings'] | null; tables: Record<string, Row[]> }>
   save: (siteId: string, version: number, settings: AppState['settings'] | null, changes: Changes['tables']) => Promise<number | null>
+  saveFile: (siteId: string, id: string, by: string, f: StoredFile) => Promise<unknown>
+  readFile: (siteId: string, id: string) => Promise<StoredFile | null>
 }
 class Refuse extends Error { constructor(readonly status: number, readonly code: string, message: string) { super(message) } }
 
@@ -58,6 +61,19 @@ async function answer(req: Request, d: Deps): Promise<object> {
   if (body.action === 'load') {
     if (body.version === version) return { version }
     return { version, employeeId: me.employeeId, state: redactState(state, redactor(state, me.employeeId)) }
+  }
+
+  if (body.action === 'upload') {
+    if (!canUpload(state, me.employeeId)) throw new Refuse(403, 'forbidden', 'Файл оруулах эрх алга')
+    const id = crypto.randomUUID()
+    await d.saveFile(me.siteId, id, me.employeeId, checkFile(body.mime, body.data))
+    return { id }
+  }
+  if (body.action === 'file') {
+    const id = String(body.id), seen = seesFile(redactState(state, redactor(state, me.employeeId)), id)
+    const file = seen && (await d.readFile(me.siteId, id))
+    if (!file) throw new Refuse(404, 'not_found', 'Файл олдсонгүй')
+    return file
   }
 
   const now = new Date()

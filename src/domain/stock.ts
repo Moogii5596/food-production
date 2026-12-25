@@ -3,26 +3,31 @@ import { baseSize } from './costing'
 import type { Day } from './dates'
 import { isDay } from './dates'
 import { fail, need, nonNegative, positive } from './errors'
-import type { AppState, Command, Ctx, StockMove } from './types'
+import type { AppState, Command, Ctx, Lot, StockMove, Unit } from './types'
 
-export interface Lot { qty: number; expiry: Day | null }
 export interface StockLine { qty: number; lots: Lot[]; avgCost: number }
 const EPS = 1e-6
+/** Жигнэлтийн алдаа: үүнээс бага үлдэгдлийг тооцохгүй */
+export const tiny = (u: Unit) => (u === 'ш' ? 0.5 : 10)
 const cache = new WeakMap<readonly StockMove[], Map<string, StockLine>>()
 
-/** Дуусах хугацаа ойрыг нь түрүүлж хэрэглэнэ. `usableOn` өгвөл тэр өдөр хугацаа дууссаныг алгасна. */
-function consume(lots: Lot[], qty: number, usableOn: Day | null) {
-  lots.sort((a, b) => (a.expiry ?? '9999').localeCompare(b.expiry ?? '9999'))
-  let left = qty
-  for (const l of lots) {
-    if (left <= EPS) break
-    if (usableOn && l.expiry && l.expiry < usableOn) continue
-    const take = Math.min(l.qty, left)
-    l.qty -= take
-    left -= take
+/** FEFO: дуусах хугацаа ойрыг нь түрүүлж авна; хугацаагүй, ижил бол түрүүлж ирснийг. `usableOn` өгвөл тэр өдөр хугацаа дууссаныг алгасна.
+ * `last`: гал тогооноос буцаахад хамгийн шинийг нь. */
+export function takeLots(lots: readonly Lot[], qty: number, usableOn: Day | null = null, last = false): { taken: Lot[]; left: Lot[] } {
+  const key = (l: Lot) => l.expiry ?? (last ? '' : '9999')
+  const sorted = [...lots].sort((a, b) => (last ? key(b).localeCompare(key(a)) : key(a).localeCompare(key(b))))
+  const taken: Lot[] = [], left: Lot[] = []
+  let need = qty
+  for (const l of sorted) {
+    const take = need <= EPS || (usableOn && l.expiry && l.expiry < usableOn) ? 0 : Math.min(l.qty, need)
+    need -= take
+    if (take > 0) taken.push({ ...l, qty: take })
+    if (l.qty - take > EPS) left.push({ ...l, qty: l.qty - take })
   }
-  return lots.filter((l) => l.qty > EPS)
+  return { taken, left }
 }
+export const lotsQty = (lots: readonly Lot[]) => lots.reduce((n, l) => n + l.qty, 0)
+export const expiredQty = (line: { lots: readonly Lot[] }, today: Day) => lotsQty(line.lots.filter((l) => l.expiry && l.expiry < today))
 
 /** Үлдэгдэл = хөдөлгөөний нийлбэр. Өртөг = жигнэсэн дундаж. */
 export function stockOf(moves: readonly StockMove[]): Map<string, StockLine> {
@@ -33,8 +38,8 @@ export function stockOf(moves: readonly StockMove[]): Map<string, StockLine> {
     const line = out.get(m.ingredientId) ?? { qty: 0, lots: [], avgCost: 0 }
     if (m.qty > 0) {
       line.avgCost = (Math.max(0, line.qty) * line.avgCost + m.qty * m.unitCost) / (Math.max(0, line.qty) + m.qty)
-      line.lots.push({ qty: m.qty, expiry: m.expiry })
-    } else line.lots = consume(line.lots, -m.qty, m.type === 'issue' ? m.day : null)
+      line.lots = [...line.lots, { qty: m.qty, expiry: m.expiry, madeDay: m.madeDay }]
+    } else line.lots = takeLots(line.lots, -m.qty, m.type === 'issue' ? m.day : null).left
     line.qty = Math.abs(line.qty + m.qty) < EPS ? 0 : line.qty + m.qty
     out.set(m.ingredientId, line)
   }
@@ -46,9 +51,9 @@ export const usableQty = (line: StockLine, day: Day) => line.lots.reduce((n, l) 
 export const moveCost = (s: AppState, m: Pick<StockMove, 'ingredientId' | 'qty' | 'unitCost'>) =>
   (m.qty / baseSize(need(s.ingredients.find((i) => i.id === m.ingredientId), 'Орц олдсонгүй').unit)) * m.unitCost
 
-type Draft = Pick<StockMove, 'type' | 'ingredientId' | 'qty' | 'unitCost'> & Partial<Pick<StockMove, 'expiry' | 'slipId' | 'purchaseId' | 'reason'>>
+type Draft = Pick<StockMove, 'type' | 'ingredientId' | 'qty' | 'unitCost'> & Partial<Pick<StockMove, 'expiry' | 'madeDay' | 'slipId' | 'purchaseId' | 'reason'>>
 export const move = (c: Ctx, m: Draft): StockMove =>
-  ({ expiry: null, orderId: null, slipId: null, purchaseId: null, reason: null, ...m, id: c.id(), at: c.now, day: c.today, by: c.userId })
+  ({ expiry: null, madeDay: null, orderId: null, slipId: null, purchaseId: null, reason: null, ...m, id: c.id(), at: c.now, day: c.today, by: c.userId })
 const nameOf = (s: AppState, id: string) => need(s.ingredients.find((i) => i.id === id), 'Орц олдсонгүй').name
 
 /** Дэлгэц граммаар бөөрөнхийлдөг: харагдсан үлдэгдлийг бүтнээр бичсэн бол бутархай нь үлдэхгүй */
@@ -101,7 +106,10 @@ export const recordCount = (lines: readonly QtyLine[]): Command => (s, c) => {
     `Тооллого: ${rows.length} орц, ${moves.length} зөрүүтэй`)
 }
 /** Анхны үлдэгдэл, худалдан авалт хоёулаа орлогоор орно */
-export const receiptMove = (c: Ctx, ingredientId: string, qty: number, unitCost: number, expiry: Day | null, purchaseId: string | null) => {
+export const receiptMove = (c: Ctx, ingredientId: string, qty: number, unitCost: number, expiry: Day | null, purchaseId: string | null, madeDay: Day | null = null) => {
   if (expiry && !isDay(expiry)) fail('Дуусах огноо буруу байна')
-  return move(c, { type: 'receipt', ingredientId, qty, unitCost, expiry, purchaseId })
+  if (madeDay && !isDay(madeDay)) fail('Үйлдвэрлэсэн огноо буруу байна')
+  if (madeDay && madeDay > c.today) fail('Үйлдвэрлэсэн огноо ирээдүйд байна')
+  if (madeDay && expiry && madeDay > expiry) fail('Үйлдвэрлэсэн огноо дуусах огнооноос хойш байна')
+  return move(c, { type: 'receipt', ingredientId, qty, unitCost, expiry, madeDay, purchaseId })
 }

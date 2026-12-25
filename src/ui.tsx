@@ -3,6 +3,8 @@ import { Icon } from './icons'
 import { baseSize } from './domain/costing'
 import { fullName } from './domain/names'
 import type { AppState, Unit } from './domain/types'
+import { dataUrl, download, pack, type Packed } from './files'
+import { useStore } from './store'
 
 export const Err = ({ children }: { children: string | null }) => (children ? <p role="alert" className="error">{children}</p> : null)
 export const Field = ({ label, children }: { label: string; children: ReactNode }) => <label><small>{label}</small>{children}</label>
@@ -97,4 +99,27 @@ export function YesNoList({ items, value, onChange }: { items: readonly { id: st
         <button type="button" className="no" aria-pressed={value[id] === false} onClick={() => onChange({ ...value, [id]: false })}>Үгүй</button></span></div></li>
     ))}</ul>
   )
+}
+
+/** Зураг дарах, файл сонгох товч. `camera`: утсан дээр шууд камер нээнэ. */
+export function PickFile({ label, camera, onPick }: { label: string; camera?: boolean; onPick: (f: Packed[]) => void }) {
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  return <><label className="button pick">{busy ? 'Бэлтгэж байна…' : label}<input type="file" className="sr" accept={camera ? 'image/*' : 'image/*,application/pdf'} capture={camera ? 'environment' : undefined} multiple={!camera} disabled={busy} onChange={async (e) => {
+    const list = [...(e.target.files ?? [])]
+    e.target.value = ''
+    setBusy(true); setError(null)
+    try { const out: Packed[] = []; for (const f of list) out.push(await pack(f, camera ? 'photo' : 'paper')); if (out.length) onPick(out) } catch (x) { setError(x instanceof Error ? x.message : 'Файлыг уншиж чадсангүй') } finally { setBusy(false) }
+  }} /></label><Err>{error}</Err></>
+}
+/** Хадгалсан файл: зургийг цонхонд, PDF-ийг татаж нээнэ */
+export function OpenFile({ id, label }: { id: string; label: string }) {
+  const { file } = useStore()
+  const [error, setError] = useState<string | null>(null)
+  const [src, setSrc] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  return <><button type="button" disabled={busy} onClick={async () => {
+    setBusy(true); setError(null)
+    try { const f = await file(id); if (f.mime === 'image/jpeg') setSrc(dataUrl(f)); else download(f, `${label}.pdf`) } catch (x) { setError(x instanceof Error ? x.message : 'Файл нээгдсэнгүй') } finally { setBusy(false) }
+  }}>{label}</button><Err>{error}</Err>{src && <Modal title={label} onClose={() => setSrc(null)}><img className="photo" src={src} alt={label} /></Modal>}</>
 }
