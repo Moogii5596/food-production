@@ -113,13 +113,13 @@ export function PickFile({ label, camera, onPick }: { label: string; camera?: bo
   }} /></label><Err>{error}</Err></>
 }
 /** Хадгалсан файл: зургийг цонхонд, PDF-ийг татаж нээнэ */
-export function OpenFile({ id, label }: { id: string; label: string }) {
+export function OpenFile({ id, label, name = label }: { id: string; label: string; name?: string }) {
   const { file } = useStore()
   const [error, setError] = useState<string | null>(null)
   const [src, setSrc] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   return <><button type="button" disabled={busy} onClick={async () => {
     setBusy(true); setError(null)
-    try { const f = await file(id); if (f.mime === 'image/jpeg') setSrc(dataUrl(f)); else download(f, `${label}.pdf`) } catch (x) { setError(x instanceof Error ? x.message : 'Файл нээгдсэнгүй') } finally { setBusy(false) }
-  }}>{label}</button><Err>{error}</Err>{src && <Modal title={label} onClose={() => setSrc(null)}><img className="photo" src={src} alt={label} /></Modal>}</>
+    try { const f = await file(id); if (f.mime === 'image/jpeg') setSrc(dataUrl(f)); else download(f, `${name}.pdf`) } catch (x) { setError(x instanceof Error ? x.message : 'Файл нээгдсэнгүй') } finally { setBusy(false) }
+  }}>{label}</button><Err>{error}</Err>{src && <Modal title={name} onClose={() => setSrc(null)}><img className="photo" src={src} alt={name} /></Modal>}</>
 }

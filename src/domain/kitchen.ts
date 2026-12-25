@@ -42,6 +42,12 @@ const openSlip = (s: AppState, id: string) => {
   return x
 }
 
+/** Олгосон ч гал тогоо хүлээж аваагүй */
+export function onTheWay(s: AppState) {
+  const coming = new Map<string, number>()
+  for (const x of s.kitchenSlips) if (x.status === 'sent') for (const l of x.lines) coming.set(l.ingredientId, (coming.get(l.ingredientId) ?? 0) + l.qty)
+  return coming
+}
 /** Орц бүрийн хэрэгцээ, гал тогоонд байгаа болон замд яваа хэмжээ. Хоолны нэр, жор хэрэггүй. */
 export function kitchenNeed(s: AppState, from: Day, until: Day) {
   const required = new Map<string, number>()
@@ -52,8 +58,7 @@ export function kitchenNeed(s: AppState, from: Day, until: Day) {
   for (const o of s.orders) if (o.status === 'started' && o.day >= from && o.day <= until) {
     for (const x of o.shortages) required.set(x.ingredientId, (required.get(x.ingredientId) ?? 0) + x.qty)
   }
-  const coming = new Map<string, number>()
-  for (const x of s.kitchenSlips) if (x.status === 'sent') for (const l of x.lines) coming.set(l.ingredientId, (coming.get(l.ingredientId) ?? 0) + l.qty)
+  const coming = onTheWay(s)
   return s.ingredients.flatMap((ingredient) => {
     const need = required.get(ingredient.id)
     if (!need) return []
@@ -67,7 +72,7 @@ export function kitchenNeed(s: AppState, from: Day, until: Day) {
 export const sendToKitchen = (lines: readonly QtyLine[]): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
   const id = c.id()
-  const rows = cleanLines(lines).map((l) => {
+  const rows = cleanLines(s, lines).map((l) => {
     const line = stockLine(s, l.ingredientId), usable = usableQty(line, c.today)
     if (l.qty > usable + EPS) fail(`«${nameOf(s, l.ingredientId)}» хүрэлцэхгүй байна`)
     // Багц бүр хугацаатайгаа явна: гал тогоонд, буцаж ирэхэд ч алдагдахгүй
@@ -157,7 +162,7 @@ export const kitchenWriteOff = (ingredientId: string, qty: number, reason: strin
 /** Илүүдсэнийг нярав агуулахад буцааж авна */
 export const returnToStock = (lines: readonly QtyLine[]): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
-  const rows = cleanLines(lines).map((l) => ({ ...l, qty: wholeQty(s, l.ingredientId, l.qty, kitchenLine(s, l.ingredientId).qty) }))
+  const rows = cleanLines(s, lines).map((l) => ({ ...l, qty: wholeQty(s, l.ingredientId, l.qty, kitchenLine(s, l.ingredientId).qty) }))
   for (const l of rows) if (l.qty > kitchenLine(s, l.ingredientId).qty + EPS) fail(`«${nameOf(s, l.ingredientId)}»: гал тогоонд байгаагаас их байна`)
   const cost = (id: string) => kitchenLine(s, id).avgCost
   return log({

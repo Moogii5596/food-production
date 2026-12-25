@@ -260,7 +260,7 @@ function Purchase({ p }: { p: PurchaseOrder }) {
   const late = p.status === 'approved' && p.dueDay < today
   return (
     <details className="panel" open={p.status === 'draft' || p.status === 'approved'}>
-      <summary><b>{p.no} · {supplier?.name}</b> {p.auto && <Tag>автомат</Tag>} <Tag tone={late ? 'bad' : p.status === 'paid' ? 'good' : p.status === 'cancelled' ? undefined : 'warn'}>{late ? '! Хоцорсон' : purchaseStatuses[p.status]}</Tag>
+      <summary><b>{p.no} · {supplier?.name}</b> {p.auto && <Tag>автомат</Tag>} <Tag tone={late ? 'bad' : p.status === 'paid' ? 'good' : p.status === 'cancelled' ? undefined : 'warn'}>{late ? '! Хоцорсон' : p.status === 'cancelled' && p.receivedDay ? 'Буцаасан' : purchaseStatuses[p.status]}</Tag>
         <small>{money(purchaseTotal(s, p, got))} · {got ? `ирсэн ${p.receivedDay}` : `ирэх ${p.dueDay}`}</small></summary>
       <p className="muted">{p.auto ? 'Доод үлдэгдлээс буусан тул программ үүсгэсэн' : `Үүсгэсэн ${personName(s, p.createdBy)}`}{p.approvedBy && ` · баталсан ${personName(s, p.approvedBy)}`}{p.receivedBy && ` · хүлээн авсан ${personName(s, p.receivedBy)}`}{p.paidBy && ` · төлсөн ${personName(s, p.paidBy)}`}</p>
       {p.note && <p className="note">{p.note}</p>}
@@ -285,22 +285,29 @@ function Receive({ p, onClose }: { p: PurchaseOrder; onClose: () => void }) {
   const { s, today } = useStore()
   const { error, act } = useRun()
   const unit = (id: string) => s.ingredients.find((i) => i.id === id)!.unit
-  const [rows, setRows] = useState(() => p.lines.map((l) => ({ id: l.ingredientId, qty: toBig(l.qty, unit(l.ingredientId)), expiry: '', madeDay: '' })))
+  const [rows, setRows] = useState(() => p.lines.map((l) => ({ id: l.ingredientId, qty: toBig(l.qty, unit(l.ingredientId)), back: '', expiry: '', madeDay: '' })))
   const [answers, setAnswers] = useState<Answers>({})
   const [note, setNote] = useState('')
   const upd = (id: string, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r) => (r.id === id ? { ...r, ...patch } : r)))
+  const back = (r: (typeof rows)[number]) => (r.back.trim() ? fromBig(r.back, unit(r.id)) : 0)
+  const returned = rows.filter((r) => back(r) !== 0)
+  const checks = toChecks(answers), unexplained = returned.length > 0 && checks.length === receiveChecks.length && checks.every((x) => x.ok)
+  // Аль бараа буцсан нь захиалгын тайлбарт үлдэнэ
+  const fullNote = note.trim() && returned.length ? `${note.trim()}. Буцаасан: ${returned.map((r) => `${ingredientName(s, r.id)} ${quantity(back(r), unit(r.id))}`).join(', ')}`.slice(0, 500) : note
   return (
-    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { checks: toChecks(answers), note, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)), expiry: isDay(r.expiry) ? r.expiry : null, madeDay: isDay(r.madeDay) ? r.madeDay : null })) }), onClose) }}>
-      <Table head={['Бараа', 'Ирсэн хэмжээ', 'Үйлдвэрлэсэн', 'Дуусах']} rows={rows.map((r) => ({ key: r.id, cells: [ingredientName(s, r.id),
+    <form onSubmit={(e) => { e.preventDefault(); act(receivePurchase(p.id, { checks: toChecks(answers), note: fullNote, lines: rows.map((r) => ({ ingredientId: r.id, received: fromBig(r.qty, unit(r.id)) - back(r), expiry: isDay(r.expiry) ? r.expiry : null, madeDay: isDay(r.madeDay) ? r.madeDay : null })) }), onClose) }}>
+      <Table head={['Бараа', 'Ирсэн', 'Үүнээс буцаасан', 'Үйлдвэрлэсэн', 'Дуусах']} rows={rows.map((r) => ({ key: r.id, cells: [ingredientName(s, r.id),
         <span className="qty"><Num label={`${ingredientName(s, r.id)}: ирсэн`} value={r.qty} onChange={(v) => upd(r.id, { qty: v })} /> {bigUnit(unit(r.id))}</span>,
+        <span className="qty"><Num label={`${ingredientName(s, r.id)}: буцаасан`} value={r.back} onChange={(v) => upd(r.id, { back: v })} /> {bigUnit(unit(r.id))}</span>,
         <input type="date" max={today} aria-label={`${ingredientName(s, r.id)}: үйлдвэрлэсэн огноо`} value={r.madeDay} onChange={(e) => upd(r.id, { madeDay: e.target.value })} />,
         <input type="date" min={today} aria-label={`${ingredientName(s, r.id)}: дуусах огноо`} value={r.expiry} onChange={(e) => upd(r.id, { expiry: e.target.value })} />] }))} />
       <p className="muted">Огноо заавал биш. Оруулбал дуусахаас нь өмнө сануулна.</p>
       <YesNoList items={receiveChecks} value={answers} onChange={setAnswers} />
-      <p className="muted">«Үгүй» гарсан барааг буцааж, ирсэн хэмжээг нь 0 болгоно. А/406, 7.4</p>
-      <Field label="Тайлбар (дутуу, чанаргүй бол заавал)"><input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></Field>
+      <p className="muted">«Үгүй» гарсан барааг «Буцаасан»-д бичнэ. Тэр хэмжээ агуулахад орохгүй, төлбөрт тооцогдохгүй. А/406, 7.4</p>
+      {unexplained && <p className="note">Буцаасан шалтгаандаа дээрээс «Үгүй» гэж сонгоно уу.</p>}
+      <Field label="Тайлбар (дутуу, буцаасан бол заавал)"><input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></Field>
       <Err>{error}</Err>
-      <div className="actions"><button className="primary">Агуулахад орлого авах</button><button type="button" onClick={onClose}>Болих</button></div>
+      <div className="actions"><button className="primary" disabled={unexplained}>Агуулахад орлого авах</button><button type="button" onClick={onClose}>Болих</button></div>
     </form>
   )
 }
@@ -365,7 +372,7 @@ function DocList({ supplierId, purchaseId }: { supplierId: string; purchaseId: s
   return (
     <>
       {list.length > 0 && <ul className="list">{list.map((d) => <li key={d.id}><div><span><b>{docKinds[d.kind]}</b> {d.until && leftTag(daysBetween(today, d.until))}<small>{d.day}, {personName(s, d.by)}{!purchaseId && d.purchaseId && ` · ${s.purchases.find((p) => p.id === d.purchaseId)?.no}`}{d.note && ` · ${d.note}`}</small>
-        <span className="actions">{d.fileIds.map((f, i) => <OpenFile key={f} id={f} label={d.fileIds.length > 1 ? `Нээх ${i + 1}` : 'Нээх'} />)}{edit && <Confirm label="Хүчингүй" ask="Жагсаалтаас хасна." onYes={() => act(removeSupplierDoc(d.id))} />}</span></span></div></li>)}</ul>}
+        <span className="actions">{d.fileIds.map((f, i) => <OpenFile key={f} id={f} label={d.fileIds.length > 1 ? `Нээх ${i + 1}` : 'Нээх'} name={`${docKinds[d.kind]} ${d.day}${d.fileIds.length > 1 ? `, ${i + 1}` : ''}`} />)}{edit && <Confirm label="Хүчингүй" ask="Жагсаалтаас хасна." onYes={() => act(removeSupplierDoc(d.id))} />}</span></span></div></li>)}</ul>}
       {!list.length && !purchaseId && !adding && <Empty>Бичиг баримт алга.</Empty>}
       <Err>{error}</Err>
       {edit && (adding ? <DocForm supplierId={supplierId} purchaseId={purchaseId} onClose={() => setAdding(false)} /> : <p><button type="button" onClick={() => setAdding(true)}>+ {purchaseId ? 'Шинжилгээ, гэрчилгээ' : 'Бичиг баримт'}</button></p>)}
