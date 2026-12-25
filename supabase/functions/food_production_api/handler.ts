@@ -21,7 +21,7 @@ const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
 const camel = (k: string) => k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
 const rename = (r: Row, f: (k: string) => string): Row => Object.fromEntries(Object.entries(r).map(([k, v]) => [f(k), v]))
 // timestamptz баганууд. `approvedAt`, `terminatedAt` нь зөвхөн өдөр.
-const times = ['at', 'receivedAt', 'acceptedAt']
+const times = ['at', 'receivedAt', 'acceptedAt', 'openedAt', 'closedAt']
 const fromDb = (r: Row): Row => { const x = rename(r, camel); for (const k of times) if (typeof x[k] === 'string') x[k] = new Date(x[k]).toISOString(); return x }
 const toDb = (c: Changes['tables']): Changes['tables'] => Object.fromEntries(Object.entries(c).map(([t, x]) =>
   [t, { ...(x.put && { put: x.put.map((r) => rename(r, snake)) }), ...(x.remove && { remove: x.remove.map((r) => rename(r, snake)) }) }]))

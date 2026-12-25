@@ -3,6 +3,7 @@ import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
 import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
 import { equipmentStatus, supplyStatus } from './facility'
 import { stockLevels } from './reserve'
+import { activeDay } from './kitchenDay'
 import { kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
 import { recipeOf } from './production'
@@ -12,7 +13,8 @@ import { shiftKinds, type AppState, type Certs, type Meal } from './types'
 import type { Module } from './access'
 
 const done = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status === 'done' && inRange(o.day, from, to))
-const live = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status !== 'cancelled' && inRange(o.day, from, to))
+/** Өдрийн хаалтад хийгээгүй үлдсэн хоол төлөвлөгөөнд хэвээр тооцогдоно */
+const live = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => (o.status !== 'cancelled' || o.shortNote !== null) && inRange(o.day, from, to))
 /** Бодит зарцуулалт = нормоор хасагдсан ± гал тогооны тооллогын зөрүү */
 const usage = (s: AppState, orderIds: Set<string>, from: Day, to: Day) =>
   s.kitchenMoves.filter((m) => (m.type === 'use' ? orderIds.has(m.orderId!) : m.type === 'count' && inRange(m.day, from, to)))
@@ -55,6 +57,19 @@ export function dailyCost(s: AppState, from: Day, to: Day) {
     const cost = -usage(s, new Set(orders.map((o) => o.id)), day, day).reduce((n, m) => n + moveCost(s, m), 0) * (1 + s.settings.seasoning)
     return [{ day, served, cost, perPortion: cost / served }]
   })
+}
+
+/** Өдрийн хаалтын дүн: нийт үйлдвэрлэл, зарцуулалт */
+export function dayResult(s: AppState, day: Day) {
+  const dishes = sortOrders(live(s, day, day)), finished = done(s, day, day)
+  const sum = (f: (o: (typeof dishes)[number]) => number) => dishes.reduce((n, o) => n + f(o), 0)
+  const made = sum((o) => o.made ?? 0), served = sum((o) => o.served ?? 0)
+  const [cost] = dailyCost(s, day, day)
+  return {
+    dishes, finished: finished.length, planned: sum((o) => o.portions), made, served, wasted: made - served,
+    usage: normVsActual(s, day, day).lines, cost: cost?.cost ?? 0, perPortion: cost?.perPortion ?? null,
+    writeOffs: s.kitchenMoves.filter((m) => m.type === 'waste' && m.day === day),
+  }
 }
 
 /** 4. Хаягдал: хоол (порц, норм өртгөөр) ба орц (акт) */
@@ -169,9 +184,12 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (n(short)) add('mid', 'production', `#production-${short[0]!.id}`, `${n(short)} хоол дутуу орцтой эхэлсэн: ${[...new Set(short.flatMap((o) => o.shortages.map((x) => name(x.ingredientId))))].join(', ')}`)
   const lacking = kitchenNeed(s, today, today).filter((x) => x.give && short.some((o) => o.shortages.some((y) => y.ingredientId === x.ingredient.id)))
   if (n(lacking)) add('high', 'stock', '#stock-give', `Гал тогоонд дутсан: ${lacking.map((x) => x.ingredient.name).join(', ')}`)
-  if (openHandover(s)) add('mid', 'production', '#kitchen', 'Ээлжийн тооллогыг дараагийн ээлж хүлээж аваагүй')
-  const cooked = s.orders.filter((o) => o.status === 'done' && o.day < today).reduce((m, o) => (o.day > m ? o.day : m), '')
-  if (cooked && !s.kitchenCounts.some((x) => x.day >= cooked)) add('mid', 'production', '#kitchen-count', `Гал тогооны ${cooked}-ны тооллого хийгээгүй`)
+  const opened = activeDay(s)
+  if (opened && opened.day < today) add('high', 'production', '#kitchen', `${opened.day}-ны өдрийн хаалт хийгдээгүй`)
+  if (!opened && s.orders.some((o) => o.day === today && o.status === 'planned')) add('mid', 'production', '#kitchen', 'Өдрийн нээлт хийгдээгүй')
+  const toGive = opened?.day === today ? kitchenNeed(s, today, today).filter((x) => x.give && !lacking.includes(x)) : []
+  if (n(toGive)) add('high', 'stock', '#stock-give', `Гал тогоо нээгдсэн, ${n(toGive)} бараа олгоно`)
+  if (openHandover(s)) add('mid', 'production', '#kitchen', 'Ээлжийг дараагийн ээлж хүлээж аваагүй')
 
   const stock = stockReport(s, today)
   for (const r of stock.filter((x) => x.expired)) add('high', 'stock', '#stock', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дууссан, акт хийнэ`)

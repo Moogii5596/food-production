@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { addDays, weekday, weekStart, dayNames } from '../domain/dates'
+import { activeDay } from '../domain/kitchenDay'
 import { recipeOf } from '../domain/production'
 import { alerts, dailyCost, pageOf, sortOrders, stockReport, summary } from '../domain/reports'
 import { meals, shiftKinds } from '../domain/types'
@@ -32,10 +33,11 @@ export function HomePage() {
   const shifts = s.shifts.filter((x) => x.employeeId === userId && x.day >= today && x.day < addDays(today, 7)).sort((a, b) => a.day.localeCompare(b.day))
   const prices = allow('norms', 'view'), dishes = seesDishes(s, userId)
   const low = stockReport(s, today).filter((r) => r.low).length
+  const opened = activeDay(s)
   const actions: [boolean, IconName, string, string][] = [
     [allow('production', 'edit'), 'production', 'Үйлдвэрлэл', '#production'],
     [allow('stock', 'edit') && !allow('production', 'edit'), 'stock', 'Гал тогоонд олгох', '#stock-give'],
-    [allow('production', 'edit'), 'kitchen', 'Гал тогоо тоолох', '#kitchen-count'],
+    [allow('production', 'edit'), 'kitchen', opened ? 'Ээлж, хаалт' : 'Өдрийн нээлт', '#kitchen'],
     [allow('hygiene', 'edit'), 'hygiene', 'Хэм бүртгэх', '#hygiene'],
     [allow('menu', 'edit'), 'menu', 'Ирэх 7 хоногийн цэс', `#menu-${addDays(weekStart(today), 7)}`],
     [allow('facility', 'view'), 'facility', 'Эвдрэл мэдээлэх', '#facility-report'],

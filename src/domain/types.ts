@@ -77,7 +77,7 @@ export interface ProductionOrder {
   doneBy: string | null
   /** Эхлэхэд гал тогоонд үнэхээр байгаагүй орц, орцын нэгжээр */
   shortages: { ingredientId: string; qty: number }[]
-  /** Дутууг яаж шийдсэн */
+  /** Дутууг яаж шийдсэн. Цуцлагдсан бол: өдрийн хаалтад хийгээгүй үлдсэн шалтгаан */
   shortNote: string | null
 }
 
@@ -138,6 +138,25 @@ export interface KitchenCount {
   lines: { ingredientId: string; book: number; counted: number }[]
   acceptedBy: string | null
   acceptedAt: string | null
+  /** Ээлж хүлээлцэх чеклист */
+  checks: CheckAnswer[]
+  note: string | null
+}
+export interface CheckAnswer { id: string; ok: boolean }
+/** Гал тогооны нэг өдөр: нээлтээс хаалт хүртэл */
+export interface KitchenDay {
+  id: string
+  day: Day
+  openedBy: string
+  openedAt: string
+  openChecks: CheckAnswer[]
+  openNote: string | null
+  closedBy: string | null
+  closedAt: string | null
+  closeChecks: CheckAnswer[]
+  closeNote: string | null
+  /** Хаахдаа тоолоогүй үлдээсэн бараа */
+  uncounted: number
 }
 
 export interface Supplier { id: string; name: string; phone: string }
@@ -243,6 +262,7 @@ export interface AppState {
   kitchenSlips: KitchenSlip[]
   kitchenMoves: KitchenMove[]
   kitchenCounts: KitchenCount[]
+  kitchenDays: KitchenDay[]
   suppliers: Supplier[]
   purchases: PurchaseOrder[]
   tempPoints: TempPoint[]

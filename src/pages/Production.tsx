@@ -5,6 +5,7 @@ import { addDays, dayNames, isDay, weekday } from '../domain/dates'
 import { sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
 import { kitchenLine, shortagesOf } from '../domain/kitchen'
+import { activeDay } from '../domain/kitchenDay'
 import { recipeOf, serveLimits, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
 import { meals, type AppState, type ProductionOrder } from '../domain/types'
@@ -50,6 +51,7 @@ function DayPage({ day }: { day: string }) {
         <div className="actions pager"><a className="button" href={`#production-${addDays(day, -1)}`}>← Өмнөх</a>{day !== today && <a className="button" href="#production">Өнөөдөр</a>}<a className="button" href={`#production-${addDays(day, 1)}`}>Дараах →</a></div>
       </div>
       {orders.length === 0 && <Empty>Энэ өдөрт даалгавар алга. <a href={`#menu-${day}`}>Цэсийг батлахад</a> автоматаар үүснэ.</Empty>}
+      {day === today && orders.some((o) => o.status === 'planned') && activeDay(s)?.day !== today && <p className="note">Өдрийн нээлт хийгдээгүй байна. <a href="#kitchen">Эхлээд нээнэ үү</a>.</p>}
       {orders.length > 0 && <><p className="muted">{orders.filter((o) => o.status === 'done').length} / {orders.length} дууссан · {orders.reduce((n, o) => n + o.portions, 0)} порц</p><Meter percent={(orders.filter((o) => o.status === 'done').length / orders.length) * 100} /></>}
       {meals.map((meal) => { const mine = orders.filter((o) => o.meal === meal); return mine.length > 0 && <section key={meal}><h2>{meal}</h2><div className="grid wide">{mine.map((o) => (
           <article className="panel order" key={o.id}>
@@ -68,6 +70,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
   const { s, today, allow } = useStore()
   const { error, act } = useRun()
   const [starting, setStarting] = useState(false)
+  const now = activeDay(s), opened = now !== null && (now.day === today || now.day === o.day)
   const short = o.status === 'planned' ? shortagesOf(s, o) : []
   const waiting = s.kitchenSlips.some((x) => x.status === 'sent' && x.lines.some((l) => short.some((y) => y.ingredientId === l.ingredientId)))
   const r = recipeOf(s, o)
@@ -81,7 +84,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
       <div className="panel"><Assign o={o} />
         <Err>{error}</Err>
         <div className="actions">
-          {o.status === 'planned' && allow('production', 'edit') && (waiting ? <a className="button primary" href="#kitchen">Ирсэн барааг хүлээж авах</a>
+          {o.status === 'planned' && allow('production', 'edit') && (!opened ? <a className="button primary" href="#kitchen">{now ? `${now.day}-ны өдрийг хаах` : 'Өдрийн нээлт хийх'}</a> : waiting ? <a className="button primary" href="#kitchen">Ирсэн барааг хүлээж авах</a>
             : <button className="primary" onClick={() => (short.length ? setStarting(true) : act(startOrder(o.id, { present: [], missing: [], note: '' })))}>Эхлүүлэх</button>)}
           {!sample && (o.status === 'started' || o.status === 'done') && o.day >= addDays(today, -1) && allow('hygiene', 'edit') && <button onClick={() => act(takeSample(o.id, sampleRule.grams))}>Дээж авсан ({sampleRule.grams} г)</button>}
           {sample && <Tag tone="good">✓ Дээж авсан, {sample.keepUntil} хүртэл</Tag>}

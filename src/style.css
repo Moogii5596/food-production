@@ -291,3 +291,12 @@ summary { cursor: pointer; }
 .incoming { border-color: var(--accent); }
 .goods { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px; }
 .goods li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+
+/* Нээлт, ээлж, хаалт */
+.steps.big { font-size: 16px; gap: 8px 20px; margin: 14px 0; }
+.steps.big li > span:first-child { width: 24px; height: 24px; font-size: 14px; }
+.checks { margin: 8px 0 12px; }
+.yesno { display: inline-flex; gap: 6px; }
+.yesno button, .qty button { min-height: 40px; padding: 6px 12px; }
+.yesno [aria-pressed="true"], .qty [aria-pressed="true"] { background: var(--tint); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.yesno .no[aria-pressed="true"] { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }

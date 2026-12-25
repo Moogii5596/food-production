@@ -6,6 +6,7 @@ import { fail } from './domain/errors'
 import * as facility from './domain/facility'
 import * as hygiene from './domain/hygiene'
 import * as kitchen from './domain/kitchen'
+import * as kitchenDay from './domain/kitchenDay'
 import * as menu from './domain/menu'
 import * as production from './domain/production'
 import * as purchasing from './domain/purchasing'
@@ -15,7 +16,7 @@ import * as selfcheck from './domain/selfcheck'
 import * as staffing from './domain/staffing'
 import * as stock from './domain/stock'
 import { terminationReasons, type TerminationReason } from './domain/termination'
-import { meals, serveKinds, shiftKinds, supplyGroups, type KitchenCount, type Answer, type Command, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
+import { meals, serveKinds, shiftKinds, supplyGroups, type Answer, type CheckAnswer, type Command, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
 
 type Check<T> = (v: unknown) => T
 const bad = (): never => fail('Илгээсэн мэдээллийн хэлбэр буруу байна')
@@ -43,6 +44,7 @@ const employee = obj<Parameters<typeof staffing.addEmployee>[0]>({
   employeeCode: text(50), lastName: text(100), firstName: text(100), positionId: id, phone: text(30), extraPhones: text(), email: text(), status: one('ACTIVE', 'INACTIVE'),
 })
 const lines = list(obj<stock.QtyLine>({ ingredientId: id, qty: num }))
+const checks = list(obj<CheckAnswer>({ id, ok: bool }), 30)
 const answers: Check<Record<number, Answer>> = (v) => {
   if (typeof v !== 'object' || v === null) return bad()
   return Object.fromEntries(selfcheck.checkQuestions.map((q) => [q.no, one<Answer>('yes', 'no', 'na')((v as Record<number, unknown>)[q.no])]))
@@ -83,7 +85,9 @@ const table = {
   returnToStock: cmd(kitchen.returnToStock, lines),
   acceptSlip: cmd(kitchen.acceptSlip, id, maybe(lines), text(300)),
   kitchenWriteOff: cmd(kitchen.kitchenWriteOff, id, num, text()),
-  countKitchen: cmd(kitchen.countKitchen, one<KitchenCount['kind']>('day', 'shift'), lines),
+  openDay: cmd(kitchenDay.openDay, checks, text(500)),
+  handOver: cmd(kitchenDay.handOver, lines, checks, text(500)),
+  closeDay: cmd(kitchenDay.closeDay, lines, checks, text(500)),
   acceptHandover: cmd(kitchen.acceptHandover, id),
   saveSupplier: cmd(purchasing.saveSupplier, maybe(id), obj({ name: text(), phone: text(50) })),
   createPurchase: cmd(purchasing.createPurchase, obj({ supplierId: id, dueDay: day, lines: list(obj({ ingredientId: id, qty: num, price: num })) })),
@@ -126,7 +130,7 @@ export function parseCall(name: unknown, args: unknown): Command {
 export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
   saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
-  kitchenWriteOff, countKitchen, acceptHandover, writeOff, recordCount,
+  kitchenWriteOff, openDay, handOver, closeDay, acceptHandover, writeOff, recordCount,
   saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemp, takeSample, discardSample, completeDuty, saveDoc,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,
 } = commands

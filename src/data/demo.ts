@@ -3,6 +3,7 @@ import { addDays, dayRange, weekday, weekStart, type Day } from '../domain/dates
 import * as facility from '../domain/facility'
 import * as hygiene from '../domain/hygiene'
 import * as kitchen from '../domain/kitchen'
+import { activeDay, closeDay, dayChecks, handoverItems, handOver, openDay, type DayStep } from '../domain/kitchenDay'
 import * as menu from '../domain/menu'
 import * as production from '../domain/production'
 import * as purchasing from '../domain/purchasing'
@@ -20,6 +21,7 @@ const lunch = ['Гуляш, нухаш, будаатай', 'Цуйван, үхр
 const dinner = ['Гурилтай шөл', 'Борш', 'Ногоотой шөл', 'Гурилтай шөл', 'Борш', 'Ногоотой шөл', 'Гурилтай шөл']
 const shelfDays: Record<string, number> = { Мах: 90, Ногоо: 12, 'Өндөг, сүү': 21 }
 
+const allYes = (step: DayStep) => dayChecks[step].map(({ id }) => ({ id, ok: true }))
 export function demoState(today: Day): AppState {
   const thisWeek = weekStart(today)
   const firstWeek = addDays(thisWeek, -14)
@@ -95,28 +97,29 @@ export function demoState(today: Day): AppState {
     if (wd === 0 || wd === 3 || wd === 6) at(day, 10, 'demo-5', hygiene.completeDuty('latrine', ''))
     for (const x of s.samples.filter((y) => !y.discardedDay && y.keepUntil < day)) if (day !== today) at(day, 8, user.hygiene, hygiene.discardSample(x.id))
 
-    // Нярав өглөө өдрийн орцыг олгож, гал тогоо хүлээж авна. Өнөөдрийн оройн орц хүлээгдэж байна.
-    const goods = kitchen.kitchenNeed(day === today ? { ...s, orders: s.orders.filter((o) => o.meal === 'Өдөр') } : s, day, day)
-    const give = (list: typeof goods) => list.map((x) => {
-      const step = x.ingredient.unit === 'ш' ? 1 : 100
-      const extra = x.give ? Math.round((x.required * (x.ingredient.name.startsWith('Үхрийн') ? 0.06 : 0.02)) / step) * step : 0
-      return { ingredientId: x.ingredient.id, qty: Math.min(x.give + extra, stock.usableQty(stock.stockLine(s, x.ingredient.id), day)) }
-    })
+    // Нээлт: нярав өглөө орцыг олгож, гал тогоо хүлээж аваад өдрөө нээнэ. Өнөөдөр хараахан нээгээгүй, бараа хүлээгдэж байна.
+    const cooking = s.orders.some((o) => o.day === day && o.status === 'planned')
+    const goods = kitchen.kitchenNeed(s, day, day)
     if (goods.some((x) => x.give)) {
-      at(day, 6, user.keeper, kitchen.sendToKitchen(give(goods)))
-      at(day, 6.5, user.lead, kitchen.acceptSlip(s.kitchenSlips.at(-1)!.id, null, ''))
+      at(day, 6, user.keeper, kitchen.sendToKitchen(goods.map((x) => {
+        const step = x.ingredient.unit === 'ш' ? 1 : 100
+        const extra = x.give ? Math.round((x.required * (x.ingredient.name.startsWith('Үхрийн') ? 0.06 : 0.02)) / step) * step : 0
+        return { ingredientId: x.ingredient.id, qty: Math.min(x.give + extra, stock.usableQty(stock.stockLine(s, x.ingredient.id), day)) }
+      })))
+      if (day !== today) at(day, 6.5, user.lead, kitchen.acceptSlip(s.kitchenSlips.at(-1)!.id, null, ''))
     }
-    if (day === today) {
-      const rest = kitchen.kitchenNeed(s, day, day).filter((x) => x.give)
-      if (rest.length) at(day, 9, user.keeper, kitchen.sendToKitchen(give(rest)))
-    }
+    if (cooking && day !== today) at(day, 6.6, user.lead, openDay(allYes('open'), ''))
     for (const o of s.orders.filter((x) => x.day === day && x.status === 'planned').sort((a) => (a.meal === 'Өдөр' ? -1 : 1))) {
       const evening = o.meal === 'Орой'
       const cook = cooks[(wd + (evening ? 3 : 0)) % cooks.length]!
       at(day, 6, user.chef, production.assignOrder(o.id, cook))
-      if (day === today && evening) continue
-      at(day, evening ? 15 : 8, cook, production.startOrder(o.id, { present: kitchen.shortagesOf(s, o).map((x) => x.ingredientId), missing: [], note: '' }))
       if (day === today) continue
+      if (evening) {
+        // Өдрийн ээлж оройн ээлжид: гол бараа таарсан
+        at(day, 14, user.lead, handOver(handoverItems(s).map((id) => ({ ingredientId: id, qty: Math.max(0, kitchen.kitchenLine(s, id).qty) })), allYes('shift'), ''))
+        at(day, 14.2, 'demo-5', kitchen.acceptHandover(s.kitchenCounts.at(-1)!.id))
+      }
+      at(day, evening ? 15 : 8, cook, production.startOrder(o.id, { present: kitchen.shortagesOf(s, o).map((x) => x.ingredientId), missing: [], note: '' }))
       const served = o.portions - Math.floor(rnd() * 13)
       const soup = production.recipeOf(s, o).serve === 'soup'
       const cool = day === addDays(thisWeek, -6) && evening
@@ -129,13 +132,13 @@ export function demoState(today: Day): AppState {
     at(day, 9, user.keeper, (x, c) => purchasing.autoOrder(x, c))
     if (day !== today) for (const p of s.purchases.filter((x) => x.status === 'draft')) at(day, 16, user.manager, purchasing.approvePurchase(p.id, purchasing.purchaseTotal(s, p)))
     for (const p of s.purchases.filter((x) => x.status === 'received' && x.receivedDay! <= addDays(day, -5))) at(day, 17, user.accountant, purchasing.payPurchase(p.id))
-    // Өдрийн эцсийн тооллого: үхрийн мах нормоос илүү зарцуулагддаг жишээ
-    if (day >= firstWeek && day !== today) {
+    // Өдрийн хаалт: үхрийн мах нормоос илүү зарцуулагддаг жишээ
+    if (activeDay(s)) {
       const lines = [...kitchen.kitchenOf(s.kitchenMoves)].filter(([, l]) => l.qty > 0).map(([ingredientId, l]) => {
         const { name, unit } = unitOf(ingredientId)
         return { ingredientId, qty: Math.round((l.qty * (name.startsWith('Үхрийн') ? 0.2 : 0.75 + rnd() * 0.25)) / (unit === 'ш' ? 1 : 10)) * (unit === 'ш' ? 1 : 10) }
       })
-      if (lines.length) at(day, 21, 'demo-5', kitchen.countKitchen('day', lines))
+      at(day, 21, 'demo-5', closeDay(lines, allYes('close'), ''))
     }
     if (day === addDays(thisWeek, -4)) {
       const cabbage = s.ingredients.find((i) => i.name === 'Байцаа')!

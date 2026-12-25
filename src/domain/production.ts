@@ -1,5 +1,6 @@
 import { can, log, require } from './access'
 import { fail, need, nonNegative } from './errors'
+import { requireOpen } from './kitchenDay'
 import { takeForOrder, useNorm, type StartInput } from './kitchen'
 import type { AppState, Command, Ctx, ProductionOrder, ServeKind } from './types'
 
@@ -42,6 +43,7 @@ export const startOrder = (id: string, f: StartInput): Command => (s, c) => {
   if (o.status !== 'planned') fail('Даалгавар аль хэдийн эхэлсэн эсвэл дууссан')
   if (!o.assigneeId) fail('Эхлээд хариуцагч онооно уу')
   if (o.day > c.today) fail('Ирээдүйн даалгаврыг эхлүүлэхгүй')
+  requireOpen(s, c.today, o.day)
   const { moves, shortages, shortNote } = takeForOrder(s, c, o, f)
   return log(putOrder({ ...s, kitchenMoves: [...s.kitchenMoves, ...moves] }, { ...o, status: 'started', shortages, shortNote }), c,
     `Даалгавар ${label(s, o)}: эхлэв${shortages.length ? `, ${shortages.length} орц дутуу: ${shortNote}` : ''}`)

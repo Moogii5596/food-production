@@ -1,47 +1,44 @@
 import { useState } from 'react'
-import { acceptHandover, acceptSlip, countKitchen, kitchenWriteOff } from '../commands'
-import { timeUb } from '../domain/dates'
-import { kitchenLine, kitchenNeed, kitchenOf, openHandover } from '../domain/kitchen'
-import { kitchenCountKinds, kitchenMoveTypes, type KitchenCount, type KitchenSlip } from '../domain/types'
+import { acceptSlip, kitchenWriteOff } from '../commands'
+import { isDay, timeUb } from '../domain/dates'
+import { kitchenLine, kitchenNeed, kitchenOf } from '../domain/kitchen'
+import { kitchenMoveTypes, type KitchenSlip } from '../domain/types'
 import { quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, personName, Table, Tabs, Tag, toBig } from '../ui'
+import { bigUnit, Err, Field, fromBig, ingredientName, Modal, Num, personName, Table, Tabs, Tag, toBig } from '../ui'
+import { Close, DayReport, Days, HandOver, Today } from './KitchenDay'
 
+const tabs: [string, string][] = [['kitchen', 'Өнөөдөр'], ['kitchen-stock', 'Үлдэгдэл'], ['kitchen-days', 'Хаалтын дүн'], ['kitchen-moves', 'Хөдөлгөөн']]
 export function KitchenPages({ sub }: { sub: string }) {
   const { allow } = useStore()
   const edit = allow('production', 'edit')
-  const tabs: [string, string][] = [['kitchen', 'Үлдэгдэл'], ...(edit ? [['kitchen-count', 'Тоолох'] as [string, string]] : []), ['kitchen-moves', 'Хөдөлгөөн']]
-  return <><h1>Гал тогоо</h1><Tabs items={tabs} current={sub ? `kitchen-${sub}` : 'kitchen'} />{sub === 'count' && edit ? <Count /> : sub === 'moves' ? <Moves /> : <Balance />}</>
+  const page = sub === 'stock' ? <Balance /> : sub === 'moves' ? <Moves /> : sub === 'days' ? <Days /> : isDay(sub) ? <DayReport day={sub} />
+    : sub === 'handover' && edit ? <HandOver /> : sub === 'close' && edit ? <Close /> : <Today />
+  return <><h1>Гал тогоо</h1><Tabs items={tabs} current={isDay(sub) ? 'kitchen-days' : sub === 'handover' || sub === 'close' || !sub ? 'kitchen' : `kitchen-${sub}`} />{page}</>
 }
 
 function Balance() {
-  const { s, today, userId, allow } = useStore()
-  const { error, act } = useRun()
+  const { s, today, allow } = useStore()
   const [writing, setWriting] = useState(false)
   const edit = allow('production', 'edit')
-  const handover = openHandover(s)
   const need = new Map(kitchenNeed(s, today, today).map((x) => [x.ingredient.id, x.required]))
   const stock = kitchenOf(s.kitchenMoves)
   const rows = s.ingredients.map((i) => ({ i, qty: stock.get(i.id)?.qty ?? 0, need: need.get(i.id) ?? 0 })).filter((r) => r.qty || r.need)
     .sort((a, b) => Number(b.need > b.qty) - Number(a.need > a.qty))
   return (
     <>
-      {s.kitchenSlips.filter((x) => x.status === 'sent').map((x) => <Incoming key={x.id} x={x} />)}
-      {handover && <section className="note row"><span><b>{personName(s, handover.by)} ээлжээ хүлээлгэж өгсөн</b><small>{timeUb(handover.at)} · {handover.lines.length} бараа тоолсон</small></span>
-        {edit && handover.by !== userId && <button className="primary" onClick={() => act(acceptHandover(handover.id))}>Ээлж хүлээж авлаа</button>}</section>}
-      <Err>{error}</Err>
-      <div className="head"><h2>Гал тогоонд байгаа</h2>{edit && <div className="actions"><a className="button" href="#kitchen-count">Тоолох</a><button onClick={() => setWriting(true)}>Актлах</button></div>}</div>
+      <div className="head"><h2>Гал тогоонд байгаа</h2>{edit && <button onClick={() => setWriting(true)}>Актлах</button>}</div>
       <Table empty="Гал тогоонд бараа бүртгэгдээгүй. Нярав олгоход энд гарна." head={['Бараа', 'Үлдэгдэл', 'Өнөөдөр хэрэгтэй']} rows={rows.map((r) => ({
         key: r.i.id, cells: [<>{r.i.name} {r.qty < 0 ? <Tag tone="bad">! тоолж засна</Tag> : r.need > r.qty + 10 && <Tag tone="warn">дутуу</Tag>}</>, <b>{quantity(r.qty, r.i.unit)}</b>, r.need ? quantity(r.need, r.i.unit) : '–'],
       }))} />
-      <p className="muted">Хоол эхлэхэд орц нормоор хасагдана. Тоолоход бодит хэмжээ болно.</p>
+      <p className="muted">Хоол эхлэхэд орц нормоор хасагдана. Ээлж хүлээлцэх, өдрийн хаалтын тооллогоор бодит хэмжээ болно.</p>
       {writing && <Modal title="Гал тогооны барааг актлах" onClose={() => setWriting(false)}><WriteOff onClose={() => setWriting(false)} /></Modal>}
     </>
   )
 }
 
 /** Няраваас ирсэн бараа: зөв бол нэг товшилт */
-function Incoming({ x }: { x: KitchenSlip }) {
+export function Incoming({ x }: { x: KitchenSlip }) {
   const { s, userId, allow } = useStore()
   const { error, act } = useRun()
   const [differs, setDiffers] = useState(false)
@@ -93,39 +90,6 @@ function WriteOff({ onClose }: { onClose: () => void }) {
       </div>
       <Err>{error}</Err><div className="actions"><button className="primary">Актлах</button><button type="button" onClick={onClose}>Болих</button></div>
     </form>
-  )
-}
-
-function Count() {
-  const { s } = useStore()
-  const { error, act } = useRun()
-  const [kind, setKind] = useState<KitchenCount['kind']>('day')
-  const [counted, setCounted] = useState<Record<string, string>>({})
-  const [done, setDone] = useState(false)
-  const rows = s.ingredients.map((i) => ({ i, qty: kitchenLine(s, i.id).qty })).filter((r) => r.qty)
-  const lines = rows.filter((r) => counted[r.i.id]?.trim()).map((r) => {
-    const text = counted[r.i.id]!
-    return { ingredientId: r.i.id, qty: text === toBig(r.qty, r.i.unit) ? r.qty : fromBig(text, r.i.unit) }
-  })
-  const last = s.kitchenCounts.at(-1)
-  const waiting = s.kitchenSlips.some((x) => x.status === 'sent')
-  return (
-    <>
-      <Chips label="Тооллогын төрөл" value={kind} onChange={setKind} items={Object.entries(kitchenCountKinds) as [KitchenCount['kind'], string][]} />
-      {waiting && <p className="note">Хүлээж аваагүй бараа байна. <a href="#kitchen">Эхлээд хүлээж авна уу</a>, эс бөгөөс зөрүү гарна.</p>}
-      <p className="muted">Биеэр тоолсон хэмжээгээ бичнэ. Хоосон мөр өөрчлөгдөхгүй.{last && ` Сүүлд: ${timeUb(last.at)}, ${personName(s, last.by)}.`}</p>
-      {done && <p role="status" className="ok">✓ Тооллого хадгалагдлаа.{kind === 'shift' && ' Дараагийн ээлж «Ээлж хүлээж авлаа» дээр дарна.'}</p>}
-      {rows.length === 0 ? <Empty>Тоолох бараа алга.</Empty> : <>
-        <Table head={['Бараа', 'Тоолсон', 'Байх ёстой', 'Зөрүү']} rows={rows.map((r) => {
-          const text = counted[r.i.id] ?? ''
-          const diff = fromBig(text, r.i.unit) - r.qty
-          return { key: r.i.id, cells: [r.i.name, <span className="qty"><Num label={`${r.i.name}: тоолсон`} value={text} onChange={(v) => { setDone(false); setCounted({ ...counted, [r.i.id]: v }) }} /> {bigUnit(r.i.unit)}</span>,
-            quantity(r.qty, r.i.unit), Number.isFinite(diff) && Math.abs(diff) > 0.5 ? `${diff > 0 ? '+' : '−'}${quantity(Math.abs(diff), r.i.unit)}` : '–'] }
-        })} />
-        <Err>{error}</Err>
-        <div className="actions sticky"><Confirm className="primary" label={`${kind === 'shift' ? 'Тоолоод хүлээлгэх' : 'Тооллого хадгалах'} (${lines.length} / ${rows.length})`} ask={lines.length < rows.length ? `${rows.length - lines.length} бараа тоолоогүй үлдэнэ.` : 'Үлдэгдэл тоолсонд таарна.'} onYes={() => act(countKitchen(kind, lines), () => { setCounted({}); setDone(true) })} /></div>
-      </>}
-    </>
   )
 }
 

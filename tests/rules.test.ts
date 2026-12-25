@@ -5,17 +5,18 @@ import { addDays, daysBetween, weekday, weekStart } from '../src/domain/dates'
 import * as facility from '../src/domain/facility'
 import * as hygiene from '../src/domain/hygiene'
 import * as kitchen from '../src/domain/kitchen'
+import * as day from '../src/domain/kitchenDay'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
 import { assignOrder, finishOrder, startOrder as start } from '../src/domain/production'
 import { approvePurchase, autoOrder, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
-import { alerts, normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
+import { alerts, dayResult, normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../src/domain/selfcheck'
 import { addEmployee, dismissEmployee, editEmployee, putPosition, recordHours, rehire, setShift } from '../src/domain/staffing'
 import { receiptMove, recordCount, setStockLevels, stockLine, writeOff } from '../src/domain/stock'
 import { setReserveDays, stockLevels } from '../src/domain/reserve'
 import { redactor, redactState } from '../src/sync'
-import type { Answer, AppState, Command, Recipe } from '../src/domain/types'
+import type { Ctx, Answer, AppState, Command, Recipe } from '../src/domain/types'
 
 // 2026-12-21 = Даваа
 const DAY = '2026-12-21'
@@ -36,7 +37,10 @@ const withStock = (s: AppState, qty: number, expiry: string | null = null, cost 
 const planned = (s = small(), portions = 100) =>
   run(run(s, who.chef, saveMenuItem(DAY, { id: 'm1', day: DAY, meal: 'Өдөр', recipeId: 'TK-001', portions })), who.manager, approveMenu(DAY))
 /** Дутууг «бодитоор байгаа» гэж хариулж эхлүүлнэ */
-const startOrder = (id: string): Command => (s, c) => start(id, { present: kitchen.shortagesOf(s, s.orders.find((o) => o.id === id)!).map((x) => x.ingredientId), missing: [], note: '' })(s, c)
+const yes = (step: day.DayStep) => day.dayChecks[step].map(({ id }) => ({ id, ok: true }))
+/** Өдөр нээгдээгүй бол нээнэ */
+const opened = (s: AppState, c: Ctx) => (day.activeDay(s) ? s : day.openDay(yes('open'), '')(s, c))
+const startOrder = (id: string): Command => (s0, c) => { const s = opened(s0, c); return start(id, { present: kitchen.shortagesOf(s, s.orders.find((o) => o.id === id)!).map((x) => x.ingredientId), missing: [], note: '' })(s, c) }
 const finish = { made: 100, served: 90, wasteReason: 'Хүн цөөн ирсэн', serveTemp: 70, tempAction: '' }
 
 it('Даваа гараг 0', () => expect(weekday(DAY)).toBe(0))
@@ -97,7 +101,7 @@ describe('үйлдвэрлэл, агуулах', () => {
     expect(kitchen.kitchenLine(s, 'a').qty).toBe(1000)
     s = run(s, who.cook, finishOrder(id, finish))
     expect(normVsActual(s, DAY, DAY).provisional).toBe(true)
-    s = run(s, who.cook, kitchen.countKitchen('day', [{ ingredientId: 'a', qty: 500 }]))
+    s = run(s, who.cook, day.closeDay([{ ingredientId: 'a', qty: 500 }], yes('close'), ''))
     // Норм 100 × 100 = 10 кг, бодит 10.5 кг: +5%, +5,000 ₮
     const r = normVsActual(s, DAY, DAY)
     expect(r.lines[0]).toMatchObject({ norm: 10000, actual: 10500, diffCost: 5000 })
@@ -142,8 +146,11 @@ describe('үйлдвэрлэл, агуулах', () => {
     let s = run(withStock(planned(), 20000), who.keeper, give(6000))
     const id = s.orders[0]!.id
     s = run(s, who.lead, assignOrder(id, who.cook))
+    expect(() => run(s, who.cook, start(id, { present: ['a'], missing: [], note: '' }))).toThrow('нээлт')
+    s = run(s, who.cook, opened)
     expect(() => run(s, who.cook, start(id, { present: ['a'], missing: [], note: '' }))).toThrow('хүлээж авна уу')
     s = take(s)
+    s = run(s, who.cook, opened)
     expect(kitchen.shortagesOf(s, s.orders[0]!)).toEqual([{ ingredientId: 'a', qty: 4000 }])
     expect(() => run(s, who.cook, start(id, { present: [], missing: [], note: '' }))).toThrow('тэмдэглэнэ')
     expect(() => run(s, who.cook, start(id, { present: [], missing: ['a'], note: ' ' }))).toThrow('шийдсэнээ')
@@ -163,9 +170,56 @@ describe('үйлдвэрлэл, агуулах', () => {
     gone = take(run(gone, who.keeper, give(4000)))
     expect(kitchen.kitchenNeed(gone, DAY, DAY)[0]!.give).toBe(0)
   })
+  it('өдөр: нээлт → ээлж → хаалт; дүн нь тухайн өдрийн үйлдвэрлэл, зарцуулалт', () => {
+    let s = take(run(withStock(planned(), 20000), who.keeper, give(11000)))
+    const id = s.orders[0]!.id
+    expect(() => run(s, who.cook, day.closeDay([], yes('close'), ''))).toThrow('нээлт')
+    expect(() => run(s, who.cook, day.openDay(yes('open').slice(1), ''))).toThrow('бүрэн')
+    expect(() => run(s, who.cook, day.openDay(yes('open').map((x, i) => ({ ...x, ok: i > 0 })), ''))).toThrow('тайлбар')
+    expect(() => run(s, who.keeper, day.openDay(yes('open'), ''))).toThrow('эрх')
+    s = run(s, who.cook, day.openDay(yes('open'), ''))
+    expect(() => run(s, who.cook2, day.openDay(yes('open'), ''))).toThrow('аль хэдийн')
+    // Мах гол бараа тул хөнгөн тооллогод заавал
+    expect(day.handoverItems(s)).toEqual(['a'])
+    expect(() => run(s, who.cook, day.handOver([], yes('shift'), ''))).toThrow('тоолоогүй')
+    s = run(s, who.lead, assignOrder(id, who.cook))
+    s = run(s, who.cook, startOrder(id), day.handOver([{ ingredientId: 'a', qty: 900 }], yes('shift'), 'Плита 2 удаан халж байна'))
+    expect(day.closeBlockers(s)).toHaveLength(2)
+    expect(() => run(s, who.cook2, day.closeDay([{ ingredientId: 'a', qty: 500 }], yes('close'), ''))).toThrow('Дуусгаагүй')
+    s = run(s, who.cook, finishOrder(id, finish))
+    expect(() => run(s, who.cook2, day.closeDay([{ ingredientId: 'a', qty: 500 }], yes('close'), ''))).toThrow('хүлээж аваагүй')
+    s = run(s, who.cook2, kitchen.acceptHandover(s.kitchenCounts[0]!.id))
+    // Шөнө дундаас хойш хаасан ч өмнөх өдөрт бүртгэгдэнэ
+    const next = addDays(DAY, 1)
+    expect(() => day.openDay(yes('open'), '')(s, ctx(who.lead, next))).toThrow(`${DAY}-ны өдрийн хаалт`)
+    expect(alerts(s, next).some((x) => x.text === `${DAY}-ны өдрийн хаалт хийгдээгүй`)).toBe(true)
+    s = day.closeDay([{ ingredientId: 'a', qty: 500 }], yes('close'), '')(s, ctx(who.cook2, next))
+    const r = dayResult(s, DAY)
+    expect(r).toMatchObject({ planned: 100, made: 100, served: 90, wasted: 10, finished: 1 })
+    // Норм 10 кг, ээлжээр −100 г, хаалтаар −400 г
+    expect(r.usage[0]).toMatchObject({ norm: 10000, actual: 10500, diffCost: 5000 })
+    expect(r.cost).toBeCloseTo(108150)
+    expect(dayResult(s, next).cost).toBe(0)
+    expect(day.openDay(yes('open'), '')(s, ctx(who.lead, next)).kitchenDays).toHaveLength(2)
+  })
+  it('хаалт: хийгээгүй хоол шалтгаантай цуцлагдаж, төлөвлөгөөнд үлдэнэ; дахин нээхэд тайлбар заавал', () => {
+    let s = take(run(withStock(planned(), 20000), who.keeper, give(10000)))
+    s = run(s, who.cook, day.openDay(yes('open'), ''))
+    expect(() => run(s, who.cook, day.closeDay([], yes('close'), ''))).toThrow('шалтгаан')
+    s = run(s, who.cook, day.closeDay([], yes('close'), 'Цахилгаан тасарсан'))
+    expect(s.orders[0]).toMatchObject({ status: 'cancelled', shortNote: 'Цахилгаан тасарсан' })
+    expect(s.kitchenDays[0]!.uncounted).toBe(1)
+    expect(dayResult(s, DAY)).toMatchObject({ planned: 100, made: 0, cost: 0 })
+    expect(() => run(s, who.cook, day.openDay(yes('open'), ''))).toThrow('дахин нээж')
+    expect(run(s, who.cook, day.openDay(yes('open'), 'Цахилгаан ирсэн')).kitchenDays).toHaveLength(2)
+  })
+  it('нээгдмэгц няравт олгох бараа яаралтай болно', () => {
+    const s = run(planned(), who.cook, day.openDay(yes('open'), ''))
+    expect(alerts(s, DAY).find((x) => x.text.startsWith('Гал тогоо нээгдсэн'))).toMatchObject({ level: 'high', module: 'stock' })
+  })
   it('ээлж: тоолсон хүн биш, дараагийн хүн хүлээж авна', () => {
     let s = take(run(withStock(small(), 5000), who.keeper, give(1000)))
-    s = run(s, who.cook, kitchen.countKitchen('shift', [{ ingredientId: 'a', qty: 900 }]))
+    s = run(s, who.cook, opened, day.handOver([{ ingredientId: 'a', qty: 900 }], yes('shift'), ''))
     const id = kitchen.openHandover(s)!.id
     expect(() => run(s, who.cook, kitchen.acceptHandover(id))).toThrow('өөрөө')
     s = run(s, who.cook2, kitchen.acceptHandover(id))

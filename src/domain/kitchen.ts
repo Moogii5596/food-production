@@ -3,7 +3,7 @@ import { log, require } from './access'
 import type { Day } from './dates'
 import { fail, need, nonNegative, positive } from './errors'
 import { cleanLines, move, stockLine, usableQty, type QtyLine } from './stock'
-import type { AppState, Command, Ctx, KitchenCount, KitchenMove, KitchenSlip, ProductionOrder } from './types'
+import type { AppState, CheckAnswer, Command, Ctx, KitchenCount, KitchenMove, KitchenSlip, ProductionOrder } from './types'
 
 const EPS = 1e-6
 export interface KitchenLine { qty: number; avgCost: number }
@@ -157,22 +157,19 @@ export const returnToStock = (lines: readonly QtyLine[]): Command => (s, c) => {
   }, c, `Гал тогооноос буцаав: ${rows.length} бараа`)
 }
 
-/** Өдрийн эцсийн эсвэл ээлж хүлээлцэх тооллого. Зөрүү нь нормоос илүү, дутуу хэрэглэсэн хэмжээ. */
-export const countKitchen = (kind: KitchenCount['kind'], lines: readonly QtyLine[]): Command => (s, c) => {
-  require(s, c, 'production', 'edit')
-  if (!lines.length) fail('Тоолсон бараа алга')
+/** Тооллого. Зөрүү нь нормоос илүү, дутуу хэрэглэсэн хэмжээ. `day`: шөнө дундаас хойш хаасан ч тухайн өдөрт нь бүртгэнэ. */
+export function countRows(s: AppState, c: Ctx, kind: KitchenCount['kind'], lines: readonly QtyLine[], day: Day, checks: CheckAnswer[], note: string) {
   if (new Set(lines.map((l) => l.ingredientId)).size !== lines.length) fail('Нэг бараа хоёр удаа орсон байна')
   const rows = lines.map((l) => {
     nonNegative(l.qty, nameOf(s, l.ingredientId))
     return { ingredientId: l.ingredientId, book: kitchenLine(s, l.ingredientId).qty, counted: l.qty }
   })
-  const moves = rows.filter((r) => Math.abs(r.counted - r.book) > EPS).map((r) => kitchenMove(c, {
+  const moves = rows.filter((r) => Math.abs(r.counted - r.book) > EPS).map((r) => ({ ...kitchenMove(c, {
     type: 'count', ingredientId: r.ingredientId, qty: r.counted - r.book, reason: 'Тооллогын зөрүү',
     unitCost: kitchenLine(s, r.ingredientId).avgCost || s.ingredients.find((i) => i.id === r.ingredientId)!.pricePerBase,
-  }))
-  const x: KitchenCount = { id: c.id(), at: c.now, day: c.today, by: c.userId, kind, lines: rows, acceptedBy: null, acceptedAt: null }
-  return log({ ...s, kitchenMoves: moves.length ? [...s.kitchenMoves, ...moves] : s.kitchenMoves, kitchenCounts: [...s.kitchenCounts, x] }, c,
-    `Гал тогооны тооллого (${kind === 'shift' ? 'ээлж хүлээлцэх' : 'өдрийн эцэс'}): ${rows.length} бараа, ${moves.length} зөрүүтэй`)
+  }), day }))
+  const x: KitchenCount = { id: c.id(), at: c.now, day, by: c.userId, kind, lines: rows, acceptedBy: null, acceptedAt: null, checks, note: note.trim() || null }
+  return { state: { ...s, kitchenMoves: moves.length ? [...s.kitchenMoves, ...moves] : s.kitchenMoves, kitchenCounts: [...s.kitchenCounts, x] }, off: moves.length }
 }
 /** Дараагийн ээлж хүлээж аваагүй хамгийн сүүлийн тооллого */
 export const openHandover = (s: AppState) => { const x = s.kitchenCounts.at(-1); return x?.kind === 'shift' && !x.acceptedBy ? x : null }
