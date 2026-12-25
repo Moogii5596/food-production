@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { baseState } from '../src/data/base'
 import { can, setAccess } from '../src/domain/access'
 import { addDays, weekday } from '../src/domain/dates'
+import * as facility from '../src/domain/facility'
 import * as hygiene from '../src/domain/hygiene'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
 import { assignOrder, finishOrder, startOrder } from '../src/domain/production'
@@ -9,7 +10,7 @@ import { approvePurchase, createPurchase, payPurchase, purchaseSuggestions, rece
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
 import { normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../src/domain/selfcheck'
-import { dismissEmployee, recordHours, setShift } from '../src/domain/staffing'
+import { addEmployee, dismissEmployee, editEmployee, putPosition, recordHours, rehire, setShift } from '../src/domain/staffing'
 import { issueToOrder, receiptMove, recordCount, returnFromOrder, stockLine, writeOff } from '../src/domain/stock'
 import type { Answer, AppState, Command, Recipe } from '../src/domain/types'
 
@@ -211,5 +212,74 @@ describe('ээлж, эрх', () => {
   it('өөрийгөө гаргахгүй, өөрийн эрхийг өсгөхгүй', () => {
     expect(() => run(small(), who.manager, dismissEmployee(who.manager, { date: DAY, reason: 'RESIGNED', note: '' }))).toThrow('Өөрийгөө')
     expect(() => run(small(), who.manager, setAccess('production-manager', 'payment', 'approve'))).toThrow('Өөрийн')
+  })
+})
+
+describe('«Ажилтан: засна» эрхээр өөртөө эрх нэмэхгүй', () => {
+  // Туслах: ажилтны бүртгэл засна, өөр эрхгүй
+  const clerk = () => run(small(), who.manager, putPosition(null, 'Туслах', true), (s, c) => {
+    const p = s.positions.at(-1)!.id
+    return [setAccess(p, 'staff', 'edit'), addEmployee(input({ firstName: 'Туслах', positionId: p, email: 'clerk@example.test' }))].reduce((x, f) => f(x, c), s)
+  })
+  const input = (f: object) => ({ employeeCode: '', lastName: '', firstName: 'Шинэ', positionId: 'cook', phone: '', extraPhones: '', email: '', status: 'ACTIVE' as const, ...f })
+  const of = (s: AppState, id: string, f: object) => { const e = s.employees.find((x) => x.id === id)!; return { ...input({}), employeeCode: e.employeeCode, firstName: e.firstName, positionId: e.positionId, email: e.email ?? '', ...f } }
+  const s = clerk()
+  const me = s.employees.at(-1)!
+
+  it('Gmail бүртгэх, солих, өөрийн албан тушаал, эрх, менежерийн бүртгэл хаалттай', () => {
+    expect(can(s, me.id, 'staff', 'edit')).toBe(true)
+    expect(() => run(s, me.id, addEmployee(input({ positionId: 'production-manager', email: 'second@example.test' })))).toThrow('батална')
+    expect(() => run(s, me.id, editEmployee(who.cook, of(s, who.cook, { email: 'second@example.test' })))).toThrow('батална')
+    expect(() => run(s, me.id, editEmployee(me.id, of(s, me.id, { positionId: 'production-manager' })))).toThrow('Өөрийн')
+    expect(() => run(s, me.id, editEmployee(who.manager, of(s, who.manager, { firstName: 'Өөр' })))).toThrow('батална')
+    expect(() => run(s, me.id, dismissEmployee(who.manager, { date: DAY, reason: 'RESIGNED', note: '' }))).toThrow('батална')
+    expect(() => run(s, me.id, setAccess('cook', 'payment', 'approve'))).toThrow('эрх алга')
+    expect(() => run(s, me.id, putPosition(null, 'Шинэ', true))).toThrow('эрх алга')
+  })
+  it('нэвтэрдэг байсан хүнийг дахин авахгүй', () => {
+    const gone = run(s, who.manager, editEmployee(who.cook, of(s, who.cook, { email: 'c@example.test' })), dismissEmployee(who.cook, { date: DAY, reason: 'RESIGNED', note: '' }))
+    expect(() => run(gone, me.id, rehire(who.cook, 'again', 'Z0900'))).toThrow('батална')
+    expect(run(gone, who.manager, rehire(who.cook, 'again', 'Z0900')).employees.at(-1)!.id).toBe('again')
+  })
+  it('өдөр тутмын бүртгэл хэвээр: нэр, утас, Gmail-гүй шинэ хүн, ээлж', () => {
+    const t = run(s, me.id, addEmployee(input({ phone: '99112233' })), editEmployee(who.cook, of(s, who.cook, { phone: '99112234' })), setShift(who.cook, DAY, 'morning'))
+    expect(t.employees).toHaveLength(s.employees.length + 1)
+    expect(t.shifts).toHaveLength(1)
+  })
+})
+
+describe('аж ахуй', () => {
+  const base = run(small(), who.keeper, facility.saveEquipment(null, { name: 'Зуух', place: 'Халуун цех', serial: '', serviceDays: 30 }))
+  const e = base.equipment[0]!.id
+  it('эвдрэл: хэн ч мэдээлнэ, засах эрхтэй нь хаана, нээлттэй үед төхөөрөмж гарахгүй', () => {
+    const s = run(base, who.cook, facility.reportProblem(e, 'Асахгүй', true))
+    expect(facility.equipmentStatus(s, DAY)[0]).toMatchObject({ stopped: true })
+    const m = s.maintenance[0]!.id
+    expect(() => run(s, who.cook, facility.closeRepair(m, 'Зассан', 0))).toThrow('эрх алга')
+    expect(() => run(s, who.manager, facility.retireEquipment(e, 'Хуучин'))).toThrow('Нээлттэй')
+    expect(() => run(s, who.keeper, facility.closeRepair(m, 'Зассан', NaN))).toThrow('Зардл')
+    const t = run(s, who.keeper, facility.closeRepair(m, 'Сэнс', 5000))
+    expect(() => run(t, who.keeper, facility.closeRepair(m, 'Сэнс', 5000))).toThrow('хаагдсан')
+    expect(facility.facilityCost(t, DAY, DAY).total).toBe(5000)
+    const old = run(t, who.manager, facility.retireEquipment(e, 'Хуучин'))
+    expect(() => run(old, who.cook, facility.reportProblem(e, 'x', false))).toThrow('гарсан')
+  })
+  it('үйлчилгээний хугацаа сүүлийн үйлчилгээнээс, байхгүй бол бүртгэснээс', () => {
+    const late = addDays(DAY, 40)
+    expect(facility.equipmentStatus(base, late)[0]!.daysLeft).toBe(-10)
+    const s = facility.recordService(e, 'Цэвэрлэв', 0)(base, ctx(who.keeper, late))
+    expect(facility.equipmentStatus(s, late)[0]!.daysLeft).toBe(30)
+  })
+  it('бараа: үлдэгдлээс их олгохгүй, хүлээн авагч заавал, зардал олгосон үеийн үнээр', () => {
+    let s = run(base, who.keeper, facility.saveSupply(null, { name: 'Бээлий', group: 'cleaning', unit: 'ш', minStock: 5 }))
+    const x = s.supplies[0]!.id
+    s = run(s, who.keeper, facility.receiveSupply(x, 10, 100))
+    expect(() => run(s, who.keeper, facility.issueSupply(x, 11, who.cook, ''))).toThrow('үлдэгдэл 10')
+    expect(() => run(s, who.keeper, facility.issueSupply(x, 1, null, ' '))).toThrow('Хэнд')
+    expect(() => run(s, who.keeper, facility.saveSupply(null, { name: ' бээлий', group: 'other', unit: 'ш', minStock: 0 }))).toThrow('бүртгэлтэй')
+    s = run(s, who.keeper, facility.issueSupply(x, 6, who.cook, ''), facility.receiveSupply(x, 1, 300), facility.countSupply(x, 4))
+    expect(facility.supplyStatus(s)[0]).toMatchObject({ qty: 4, low: true })
+    expect(s.supplyMoves.at(-1)).toMatchObject({ type: 'count', qty: -1 })
+    expect(facility.facilityCost(s, DAY, DAY).total).toBe(600)
   })
 })

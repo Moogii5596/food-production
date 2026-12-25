@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { addEmployee, dismissEmployee, editEmployee, putPosition, recordHours, rehire, saveCerts, setAccess, setShift } from '../commands'
-import { accessLabels, moduleKeys, modules, type Access } from '../domain/access'
+import { accessLabels, can, moduleKeys, modules, type Access } from '../domain/access'
 import { addDays, dayNames, dayRange, daysBetween, weekStart, type Day } from '../domain/dates'
 import { fullName } from '../domain/names'
 import { employeeStatuses, type Employee, type EmployeeInput, type EmployeeStatus, type StaffState } from '../domain/staff'
@@ -8,7 +8,7 @@ import { certNames, noCerts, weekHours } from '../domain/staffing'
 import { lifecycleActions, terminationReasons, type TerminationForm, type TerminationReason } from '../domain/termination'
 import { shiftKinds, type Certs, type Shift, type ShiftKind } from '../domain/types'
 import { useRun, useStore } from '../store'
-import { Err, Field, Num, num, Table, Tabs, Tag } from '../ui'
+import { Chips, Empty, Err, Field, Modal, Num, num, Table, Tabs, Tag } from '../ui'
 
 export function StaffPages({ sub }: { sub: string }) {
   const { s } = useStore()
@@ -19,13 +19,14 @@ export function StaffPages({ sub }: { sub: string }) {
 }
 const tone = (x: EmployeeStatus) => (x === 'ACTIVE' ? 'good' : x === 'TERMINATED' ? 'bad' : undefined)
 
+const shortCerts: Record<keyof Certs, string> = { medical: 'Үзлэг', tb: 'Сүрьеэ', training: 'Сургалт' }
 const positionName = (state: StaffState, id: string) => state.positions.find((p) => p.id === id)?.name ?? '–'
 
 function EmployeeList() {
-  const { s: state, run, allow } = useStore()
+  const { s: state, run, allow, today } = useStore()
   const [query, setQuery] = useState('')
   const [position, setPosition] = useState('')
-  const [status, setStatus] = useState('ACTIVE')
+  const [status, setStatus] = useState<'' | EmployeeStatus>('ACTIVE')
   const [adding, setAdding] = useState(false)
   const q = query.trim().toLowerCase()
   const shown = state.employees.filter((e) =>
@@ -33,41 +34,32 @@ function EmployeeList() {
     && `${e.employeeCode} ${fullName(e)} ${e.phone ?? ''}`.toLowerCase().includes(q))
   return (
     <>
-      {adding
-        ? <EmployeeForm title="Шинэ ажилтан" state={state} onCancel={() => setAdding(false)}
-            onSave={async (input) => {
-              const error = await run(addEmployee(input))
-              if (!error) setAdding(false)
-              return error
-            }} />
-        : allow('staff', 'edit') && <p><button className="primary" onClick={() => setAdding(true)}>+ Ажилтан нэмэх</button></p>}
+      {adding && <Modal title="Шинэ ажилтан" onClose={() => setAdding(false)}><EmployeeForm state={state} onCancel={() => setAdding(false)}
+        onSave={async (input) => { const error = await run(addEmployee(input)); if (!error) setAdding(false); return error }} /></Modal>}
       <div className="filters">
         <input type="search" aria-label="Хайх" placeholder="Нэр, код, утсаар хайх" value={query} onChange={(e) => setQuery(e.target.value)} />
         <select aria-label="Албан тушаал" value={position} onChange={(e) => setPosition(e.target.value)}>
           <option value="">Бүх албан тушаал</option>
           {state.positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-        <select aria-label="Төлөв" value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Бүх төлөв</option>
-          {Object.entries(employeeStatuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        {allow('staff', 'edit') && <button className="primary" onClick={() => setAdding(true)}>+ Ажилтан</button>}
       </div>
-      <p className="muted">{shown.length} ажилтан</p>
-      <ul className="list cards">
-        {shown.map((e) => (
-          <li key={e.id}><a href={`#staff-${e.id}`}>
-            <span><b>{fullName(e)}</b><small>{e.employeeCode} · {positionName(state, e.positionId)}</small></span>
-            <Tag tone={tone(e.status)}>{employeeStatuses[e.status]}</Tag>
-          </a></li>
-        ))}
-      </ul>
-      {shown.length === 0 && <p>Тохирох ажилтан алга.</p>}
+      <Chips label="Төлөв" value={status} onChange={setStatus} items={[...(Object.keys(employeeStatuses) as EmployeeStatus[]).map((k): [EmployeeStatus, string, number] => [k, employeeStatuses[k], state.employees.filter((e) => e.status === k).length]), ['', 'Бүгд', state.employees.length]]} />
+      {shown.length === 0 && <Empty>Тохирох ажилтан алга.</Empty>}
+      {state.positions.map((p) => { const mine = shown.filter((e) => e.positionId === p.id); return mine.length > 0 && <section key={p.id}><h2>{p.name} <small className="inline">{mine.length}</small></h2>
+        <ul className="list">{mine.map((e) => {
+          const shift = state.shifts.find((x) => x.employeeId === e.id && x.day === today)
+          const due = (Object.keys(shortCerts) as (keyof Certs)[]).flatMap((k) => { const d = state.certs[e.id]?.[k]; return d ? [{ name: shortCerts[k], left: daysBetween(today, d) }] : [] }).sort((a, b) => a.left - b.left)[0]
+          return <li key={e.id}><a href={`#staff-${e.id}`}>
+            <span className="person"><span className="avatar" aria-hidden="true">{e.firstName.slice(0, 1)}</span><span><b>{fullName(e)}</b><small>{e.employeeCode}{e.phone && ` · ${e.phone}`}{shift && ` · өнөөдөр ${shiftKinds[shift.kind].time}`}</small></span></span>
+            {e.status !== 'ACTIVE' ? <Tag tone={tone(e.status)}>{employeeStatuses[e.status]}</Tag> : due && due.left <= 30 ? <Tag tone={due.left < 0 ? 'bad' : 'warn'}>{due.left < 0 ? `! ${due.name} дууссан` : `${due.name} ${due.left} хоног`}</Tag> : null}
+          </a></li> })}</ul></section> })}
     </>
   )
 }
 
-function EmployeeForm({ title, state, employee, onSave, onCancel }: {
-  title: string; state: StaffState; employee?: Employee; onSave: (i: EmployeeInput) => Promise<string | null>; onCancel: () => void
+function EmployeeForm({ state, employee, onSave, onCancel }: {
+  state: StaffState; employee?: Employee; onSave: (i: EmployeeInput) => Promise<string | null>; onCancel: () => void
 }) {
   const [f, setF] = useState<EmployeeInput>({
     employeeCode: employee?.employeeCode ?? '', lastName: employee?.lastName ?? '', firstName: employee?.firstName ?? '',
@@ -75,18 +67,20 @@ function EmployeeForm({ title, state, employee, onSave, onCancel }: {
     email: employee?.email ?? '', status: employee?.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
   })
   const [error, setError] = useState<string | null>(null)
+  const admin = useStore().allow('staff', 'approve')
+  const locked = !admin && !!employee?.email
   const submit = async (e: FormEvent) => { e.preventDefault(); setError(await onSave(f)) }
   const text = (key: 'employeeCode' | 'lastName' | 'firstName' | 'phone' | 'extraPhones' | 'email', label: string, max = 100) => (
-    <label><small>{label}</small><input value={f[key]} maxLength={max} onChange={(e) => setF({ ...f, [key]: e.target.value })} /></label>
+    <label><small>{label}</small><input value={f[key]} disabled={key === 'email' && !admin} maxLength={max} onChange={(e) => setF({ ...f, [key]: e.target.value })} /></label>
   )
   return (
-    <form className="panel" onSubmit={submit}>
-      <h2>{title}</h2>
+    <form onSubmit={submit}>
+      {!admin && <p className="muted">Нэвтрэх Gmail, нэвтэрдэг хүний албан тушаалыг «Ажилтан: батална» эрхтэй хүн өөрчилнө.</p>}
       <div className="fields">
         {text('lastName', 'Овог')}
         {text('firstName', 'Нэр (заавал)')}
         <label><small>Албан тушаал (заавал)</small>
-          <select value={f.positionId} onChange={(e) => setF({ ...f, positionId: e.target.value })}>
+          <select value={f.positionId} disabled={locked} onChange={(e) => setF({ ...f, positionId: e.target.value })}>
             <option value="">Сонгох</option>
             {state.positions.filter((p) => p.isActive || p.id === employee?.positionId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -97,7 +91,7 @@ function EmployeeForm({ title, state, employee, onSave, onCancel }: {
         {text('email', 'Gmail (энэ хаягаар нэвтэрнэ)')}
         {employee && (
           <label><small>Төлөв</small>
-            <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as EmployeeInput['status'] })}>
+            <select value={f.status} disabled={locked} onChange={(e) => setF({ ...f, status: e.target.value as EmployeeInput['status'] })}>
               <option value="ACTIVE">{employeeStatuses.ACTIVE}</option>
               <option value="INACTIVE">{employeeStatuses.INACTIVE}</option>
             </select>
@@ -111,8 +105,8 @@ function EmployeeForm({ title, state, employee, onSave, onCancel }: {
 }
 
 function Profile({ employee: e }: { employee: Employee }) {
-  const { s: state, run, allow } = useStore()
-  const edit = allow('staff', 'edit')
+  const { s: state, run, allow, userId } = useStore()
+  const edit = allow('staff', 'edit') && (allow('staff', 'approve') || e.id === userId || !can(state, e.id, 'staff', 'approve'))
   const [mode, setMode] = useState<'view' | 'edit' | 'terminate' | 'rehire'>('view')
   const actions = lifecycleActions(e, state.employees)
   const from = state.employees.find((x) => x.id === e.rehiredFromId)
@@ -122,8 +116,7 @@ function Profile({ employee: e }: { employee: Employee }) {
     <>
       <a href="#staff">← Ажилтны жагсаалт</a>
       <div className="head"><h1>{fullName(e)}</h1><Tag tone={tone(e.status)}>{employeeStatuses[e.status]}</Tag></div>
-      {mode === 'view' && (
-        <>
+      <>
           <div className="panel">
             <dl className="info">
               <dt>Код</dt><dd>{e.employeeCode}</dd>
@@ -141,19 +134,18 @@ function Profile({ employee: e }: { employee: Employee }) {
             {edit && actions.terminate && <button className="danger" onClick={() => setMode('terminate')}>Ажлаас гаргах</button>}
             {edit && actions.rehire && <button className="primary" onClick={() => setMode('rehire')}>Дахин ажилд авах</button>}
           </div>
-        </>
-      )}
-      {mode === 'edit' && <EmployeeForm title="Мэдээлэл засах" state={state} employee={e} onCancel={close}
-        onSave={async (input) => { const error = await run(editEmployee(e.id, input)); if (!error) close(); return error }} />}
-      {mode === 'terminate' && <TerminateForm onCancel={close}
-        onSave={async (form) => { const error = await run(dismissEmployee(e.id, form as Parameters<typeof dismissEmployee>[1])); if (!error) close(); return error }} />}
-      {mode === 'rehire' && <RehireForm code={e.employeeCode} onCancel={close}
+      </>
+      {mode === 'edit' && <Modal title="Мэдээлэл засах" onClose={close}><EmployeeForm state={state} employee={e} onCancel={close}
+        onSave={async (input) => { const error = await run(editEmployee(e.id, input)); if (!error) close(); return error }} /></Modal>}
+      {mode === 'terminate' && <Modal title="Ажлаас гаргах" onClose={close}><TerminateForm onCancel={close}
+        onSave={async (form) => { const error = await run(dismissEmployee(e.id, form as Parameters<typeof dismissEmployee>[1])); if (!error) close(); return error }} /></Modal>}
+      {mode === 'rehire' && <Modal title="Дахин ажилд авах" onClose={close}><RehireForm code={e.employeeCode} onCancel={close}
         onSave={async (code) => {
           const id = crypto.randomUUID()
           const error = await run(rehire(e.id, id, code))
           if (!error) location.hash = `#staff-${id}`
           return error
-        }} />}
+        }} /></Modal>}
     </>
   )
 }
@@ -163,8 +155,7 @@ function TerminateForm({ onSave, onCancel }: { onSave: (f: TerminationForm) => P
   const [f, setF] = useState<TerminationForm>({ date: today, reason: '', note: '' })
   const [error, setError] = useState<string | null>(null)
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); void onSave(f).then(setError) }}>
-      <h2>Ажлаас гаргах</h2>
+    <form onSubmit={(e) => { e.preventDefault(); void onSave(f).then(setError) }}>
       <div className="fields">
         <label><small>Ажлаас гарсан огноо</small><input type="date" max={today} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
         <label><small>Шалтгаан</small>
@@ -186,8 +177,7 @@ function RehireForm({ code: initial, onSave, onCancel }: { code: string; onSave:
   const [code, setCode] = useState(initial)
   const [error, setError] = useState<string | null>(null)
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); void onSave(code).then(setError) }}>
-      <h2>Дахин ажилд авах</h2>
+    <form onSubmit={(e) => { e.preventDefault(); void onSave(code).then(setError) }}>
       <p className="muted">Шинэ бүртгэл үүснэ, хуучин нь түүх хэвээр үлдэнэ. Албан тушаал, утас өмнөхөөсөө орно.</p>
       <div className="fields"><label><small>Код (хуучнаа ашиглаж болно)</small><input value={code} maxLength={50} onChange={(e) => setCode(e.target.value)} /></label></div>
       {error && <p role="alert" className="error">{error}</p>}
@@ -261,23 +251,30 @@ function Positions() {
   const { s, allow, userId, online } = useStore()
   const { error, act } = useRun()
   const [name, setName] = useState('')
-  const edit = allow('staff', 'edit')
+  const [open, setOpen] = useState<string | null>(null)
+  const edit = allow('staff', 'approve')
   const mine = s.employees.find((e) => e.id === userId)?.positionId
-  const count = (id: string) => s.employees.filter((e) => e.positionId === id && e.status === 'ACTIVE').length
+  const levels = (id: string) => moduleKeys.map((m, i): [string, Access] => [modules[m], s.access[id]?.[i] ?? 'none'])
+  const names = (id: string, level: Access) => levels(id).filter(([, a]) => a === level).map(([m]) => m).join(', ')
+  const p = s.positions.find((x) => x.id === open)
   return (
     <>
+      <p className="muted">{edit ? 'Албан тушаал дээр дарж эрхийг нь өөрчилнө. Өөрийнхөө эрхийг өөрчлөхгүй.' : 'Эрхийг «Ажилтан: батална» түвшинтэй хүн өөрчилнө.'}{!online && ' Demo-д нэвтрэлт байхгүй тул жинхэнэ хамгаалалт биш.'}</p>
+      <ul className="list">{s.positions.map((x) => {
+        const body = <><span><b>{x.name}</b>{(['approve', 'edit', 'view'] as const).map((a) => names(x.id, a) && <small key={a}>{accessLabels[a]}: {names(x.id, a)}</small>)}</span>
+          {!x.isActive ? <Tag>Идэвхгүй</Tag> : <span className="muted">{s.employees.filter((e) => e.positionId === x.id && e.status === 'ACTIVE').length} хүн</span>}</>
+        return <li key={x.id}>{edit ? <button className="row-button" onClick={() => setOpen(x.id)}>{body}</button> : <div>{body}</div>}</li>
+      })}</ul>
       {edit && <form className="filters" onSubmit={(e) => { e.preventDefault(); act(putPosition(null, name, true), () => setName('')) }}>
-        <input aria-label="Шинэ албан тушаал" placeholder="Шинэ албан тушаал" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /><button className="primary">Нэмэх</button></form>}
-      <Err>{error}</Err>
-      <p className="muted">Эрх программ дотор мөрдөгдөнө. Өөрийн албан тушаалын эрхийг өөрчлөхгүй.{!online && ' Demo горимд нэвтрэлт байхгүй тул жинхэнэ хамгаалалт биш.'}</p>
-      <Table className="matrix" head={['Албан тушаал', 'Хүн', ...moduleKeys.map((m) => modules[m]), '']} rows={s.positions.map((p) => ({
-        key: p.id, cells: [<>{p.name}{!p.isActive && ' (идэвхгүй)'}</>, count(p.id), ...moduleKeys.map((m, i) => {
-          const a = s.access[p.id]?.[i] ?? 'none'
-          return edit && p.id !== mine
-            ? <select aria-label={`${p.name}: ${modules[m]}`} value={a} onChange={(e) => act(setAccess(p.id, m, e.target.value as Access))}>{Object.entries(accessLabels).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-            : <span className={a}>{accessLabels[a]}</span>
-        }), edit ? <button onClick={() => act(putPosition(p.id, p.name, !p.isActive))} aria-label={`${p.name}: ${p.isActive ? 'идэвхгүй болгох' : 'идэвхжүүлэх'}`}>{p.isActive ? 'Идэвхгүй болгох' : 'Идэвхжүүлэх'}</button> : null],
-      }))} />
+        <input aria-label="Шинэ албан тушаал" placeholder="Шинэ албан тушаал" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /><button>Нэмэх</button></form>}
+      {!p && <Err>{error}</Err>}
+      {p && <Modal title={p.name} onClose={() => setOpen(null)}>
+        {p.id === mine && <p className="note">Энэ бол таны албан тушаал. Эрхийг нь өөр хүн өөрчилнө.</p>}
+        <div className="levels">{levels(p.id).map(([label, a], i) => <label key={label}><span>{label}</span>
+          <select disabled={p.id === mine} value={a} onChange={(e) => act(setAccess(p.id, moduleKeys[i]!, e.target.value as Access))}>{Object.entries(accessLabels).map(([k, v]) => <option key={k} value={k}>{k === 'none' ? 'Харахгүй' : v}</option>)}</select></label>)}</div>
+        <Err>{error}</Err>
+        {p.id !== mine && <div className="actions"><button onClick={() => act(putPosition(p.id, p.name, !p.isActive))}>{p.isActive ? 'Албан тушаалыг идэвхгүй болгох' : 'Идэвхжүүлэх'}</button></div>}
+      </Modal>}
     </>
   )
 }

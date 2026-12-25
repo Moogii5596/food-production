@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Icon } from './icons'
 import { baseSize } from './domain/costing'
 import { fullName } from './domain/names'
 import type { AppState, Unit } from './domain/types'
@@ -11,15 +12,50 @@ export function Tabs({ items, current }: { items: [href: string, label: string][
   return <nav className="tabs" aria-label="Хэсэг">{items.map(([href, label]) => <a key={href} href={`#${href}`} aria-current={href === current ? 'page' : undefined}>{label}</a>)}</nav>
 }
 
-export function Table({ head, rows, empty = 'Бүртгэл алга.', className }: { head: ReactNode[]; rows: { key: string; cells: ReactNode[]; className?: string }[]; empty?: string; className?: string }) {
-  if (!rows.length) return <p className="muted">{empty}</p>
+export const Empty = ({ children }: { children: ReactNode }) => <p className="empty">{children}</p>
+
+/** Шүүлтүүр: тоотой товчнууд */
+export function Chips<T extends string>({ label, items, value, onChange }: { label: string; items: [value: T, name: string, count?: number][]; value: T; onChange: (v: T) => void }) {
+  return <div className="chips" role="group" aria-label={label}>{items.map(([v, name, count]) =>
+    <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{name}{count !== undefined && <span>{count}</span>}</button>)}</div>
+}
+
+/** Нэг үзүүлэлт. `href` байвал дарж дэлгэрэнгүй рүү орно. */
+export function Stat({ name, value, note, href, tone }: { name: string; value: ReactNode; note?: ReactNode; href?: string; tone?: 'warn' | 'bad' }) {
+  const body = <><small>{name}</small><strong>{value}</strong>{note !== undefined && <small>{note}</small>}</>
+  return href ? <a className={tone} href={href}>{body}</a> : <div className={tone}>{body}</div>
+}
+
+/** 0–100% зурвас. Тоо нь хажууд нь бичигдэнэ. */
+export const Meter = ({ percent, tone }: { percent: number; tone?: 'bad' }) => <span className={`meter ${tone ?? ''}`} aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} /></span>
+
+/** Маягтын цонх: компьютерт голд, утсан дээр доороос. Гадуур дарахад хаагдахгүй, бичсэн зүйл алдагдахгүй. */
+export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); d.querySelector('h2')!.focus(); return () => d.close() }, [])
   return (
+    <dialog ref={ref} aria-label={title} onCancel={(e) => { if (e.target === e.currentTarget) { e.preventDefault(); onClose() } }}>
+      <div className="modal-head"><h2 tabIndex={-1}>{title}</h2><button type="button" className="icon-button" aria-label="Хаах" onClick={onClose}><Icon name="close" /></button></div>
+      <div className="modal-body">{children}</div>
+    </dialog>
+  )
+}
+
+/** Утсан дээр мөр бүр карт болж, баганын нэр утгын өмнө гарна. `limit`: урт жагсаалтын эхнийхийг л харуулна. */
+export function Table({ head, rows: all, empty = 'Бүртгэл алга.', className, limit }: { head: ReactNode[]; rows: { key: string; cells: ReactNode[]; className?: string }[]; empty?: string; className?: string; limit?: number }) {
+  const [shown, setShown] = useState(limit ?? Infinity)
+  const rows = all.slice(0, shown)
+  if (!rows.length) return <Empty>{empty}</Empty>
+  return (
+    <>
     <div className="scroll">
       <table className={className}>
         <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.key} className={r.className}>{r.cells.map((c, i) => <td key={i}>{c}</td>)}</tr>)}</tbody>
+        <tbody>{rows.map((r) => <tr key={r.key} className={r.className}>{r.cells.map((c, i) => <td key={i} data-label={typeof head[i] === 'string' ? head[i] : undefined} className={c === null ? 'none' : undefined}>{c}</td>)}</tr>)}</tbody>
       </table>
     </div>
+    {all.length > shown && <p><button onClick={() => setShown(shown + 100)}>Цааш үзэх ({all.length - shown})</button></p>}
+    </>
   )
 }
 

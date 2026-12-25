@@ -7,7 +7,7 @@ import { sortOrders } from '../domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../domain/selfcheck'
 import type { Answer, ContractDoc, TempPoint } from '../domain/types'
 import { useRun, useStore } from '../store'
-import { Confirm, Err, Field, Num, num, personName, Table, Tabs, Tag } from '../ui'
+import { Chips, Confirm, Empty, Err, Field, Modal, Num, num, personName, Table, Tabs, Tag } from '../ui'
 
 export function HygienePages({ sub }: { sub: string }) {
   const page = sub === 'samples' ? <Samples /> : sub === 'duties' ? <Duties /> : sub === 'docs' ? <Docs /> : sub === 'check' ? <SelfCheckPage /> : <Temps />
@@ -22,7 +22,7 @@ function Temps() {
       <p className="muted">Өдөрт {tempChecksPerDay} удаа хэмжинэ.</p>
       <div className="grid">{s.tempPoints.map((p) => <TempCard key={p.id} p={p} logs={s.tempLogs.filter((l) => l.day === today && l.pointId === p.id)} edit={allow('hygiene', 'edit')} />)}</div>
       <h2>Сүүлийн хэмжилт</h2>
-      <Table head={['Цэг', 'Хэм', 'Хэзээ', 'Хэн']} rows={recent.map((l) => ({ key: l.id, cells: [<>{s.tempPoints.find((p) => p.id === l.pointId)?.name}{l.action && <small>{l.action}</small>}</>, <>{l.temp}°C {l.ok ? '' : <Tag tone="bad">! нормоос гадуур</Tag>}</>, timeUb(l.at), personName(s, l.by)] }))} />
+      <Table limit={12} head={['Цэг', 'Хэм', 'Хэзээ', 'Хэн']} rows={recent.map((l) => ({ key: l.id, cells: [<>{s.tempPoints.find((p) => p.id === l.pointId)?.name}{l.action && <small>{l.action}</small>}</>, <>{l.temp}°C {l.ok ? '' : <Tag tone="bad">! нормоос гадуур</Tag>}</>, timeUb(l.at), personName(s, l.by)] }))} />
     </>
   )
 }
@@ -33,9 +33,9 @@ function TempCard({ p, logs, edit }: { p: TempPoint; logs: { temp: number; ok: b
   const bad = Number.isFinite(num(t)) && !pointOk(p, num(t))
   return (
     <form className="panel" onSubmit={(e) => { e.preventDefault(); act(logTemp(p.id, num(t), action), () => { setT(''); setAction('') }) }}>
-      <h2>{p.name}</h2>
+      <div className="head"><h2>{p.name}</h2><Tag tone={logs.length >= tempChecksPerDay ? 'good' : 'warn'}>{logs.length} / {tempChecksPerDay}</Tag></div>
       <p>Норм <b>{pointLimit(p)}</b><small>{p.source}</small></p>
-      <p>Өнөөдөр: {logs.length ? logs.map((l) => `${l.temp}°C${l.ok ? '' : ' !'}`).join(', ') : 'аваагүй'} <small className="inline">({logs.length}/{tempChecksPerDay})</small></p>
+      <p>Өнөөдөр: {logs.length ? logs.map((l) => `${l.temp}°C${l.ok ? '' : ' !'}`).join(', ') : 'хэмжээгүй'}</p>
       {edit && <>
         <div className="filters"><Num label={`${p.name}: хэм`} placeholder="°C" value={t} onChange={setT} className={bad ? 'bad' : ''} /><button className="primary">Бүртгэх</button></div>
         {bad && <Field label="Нормоос гадуур. Юу хийв?"><input value={action} maxLength={300} onChange={(e) => setAction(e.target.value)} /></Field>}
@@ -69,11 +69,16 @@ function Duties() {
   const { s, today, allow } = useStore()
   const { error, act } = useRun()
   const [evidence, setEvidence] = useState<Record<string, string>>({})
-  const list = dutyStatus(s, today)
+  const all = dutyStatus(s, today)
+  const [show, setShow] = useState<'due' | 'soon' | 'all'>('due')
+  const lists = { due: all.filter((d) => d.daysLeft <= 0), soon: all.filter((d) => d.daysLeft > 0 && d.daysLeft <= 14), all }
+  const list = lists[show]
   return (
     <>
       <p className="muted">Давтамжийг хууль, дүрмийн заалтаас авсан. Хариуцагч нь санал. Мэргэжлийн байгууллагаар баталгаажуулна.</p>
+      <Chips label="Хугацаагаар" value={show} onChange={setShow} items={[['due', 'Одоо хийх', lists.due.length], ['soon', '14 хоногт', lists.soon.length], ['all', 'Бүгд', all.length]]} />
       <Err>{error}</Err>
+      {list.length === 0 && <Empty>Энэ хугацаанд хийх ажил алга.</Empty>}
       <ul className="list">{list.map(({ duty: d, last, next, daysLeft, doneToday }) => (
         <li key={d.id}><div>
           <span><b>{d.name}</b><small>{d.owner} · {d.source} · сүүлд {last ?? 'бүртгэлгүй'} · дараагийн {next}{d.perDay > 1 && ` · өнөөдөр ${doneToday}/${d.perDay}`}</small>
@@ -95,8 +100,8 @@ function Docs() {
   return (
     <>
       <p className="muted">30 ба 7 хоногийн өмнө самбарт сануулна.</p>
-      {canEdit && !edit && <p><button className="primary" onClick={() => setEdit('new')}>+ Гэрээ, гэрчилгээ</button></p>}
-      {edit && <DocForm key={edit === 'new' ? 'new' : edit.id} d={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {canEdit && <p><button className="primary" onClick={() => setEdit('new')}>+ Гэрээ, гэрчилгээ</button></p>}
+      {edit && <Modal title={edit === 'new' ? 'Шинэ гэрээ, гэрчилгээ' : edit.name} onClose={() => setEdit(null)}><DocForm d={edit === 'new' ? null : edit} onClose={() => setEdit(null)} /></Modal>}
       <Table head={['Нэр', 'Үлдсэн', 'Дуусах', '']} rows={[...s.docs].sort((a, b) => a.to.localeCompare(b.to)).map((d) => {
         const left = daysBetween(today, d.to)
         return { key: d.id, cells: [<>{d.name}<small>{d.party}</small></>, <Tag tone={left <= 7 ? 'bad' : left <= 30 ? 'warn' : 'good'}>{left < 0 ? '! дууссан' : `${left} хоног`}</Tag>, d.to, canEdit ? <button onClick={() => setEdit(d)} aria-label={`${d.name} засах`}>Засах</button> : null] }
@@ -108,7 +113,7 @@ function DocForm({ d, onClose }: { d: ContractDoc | null; onClose: () => void })
   const { today } = useStore()
   const { error, act } = useRun()
   const [f, setF] = useState({ name: d?.name ?? '', party: d?.party ?? '', from: d?.from ?? today, to: d?.to ?? addDays(today, 365) })
-  return <form className="panel" onSubmit={(e) => { e.preventDefault(); act(saveDoc(d?.id ?? null, f), onClose) }}><div className="fields">
+  return <form onSubmit={(e) => { e.preventDefault(); act(saveDoc(d?.id ?? null, f), onClose) }}><div className="fields">
     <Field label="Нэр"><input value={f.name} maxLength={150} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
     <Field label="Байгууллага"><input value={f.party} maxLength={150} onChange={(e) => setF({ ...f, party: e.target.value })} /></Field>
     <Field label="Эхлэх"><input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>

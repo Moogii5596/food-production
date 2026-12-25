@@ -3,6 +3,7 @@
 import { accessLabels, modules, setAccess as changeAccess, type Access, type Module } from './domain/access'
 import { isDay } from './domain/dates'
 import { fail } from './domain/errors'
+import * as facility from './domain/facility'
 import * as hygiene from './domain/hygiene'
 import * as menu from './domain/menu'
 import * as production from './domain/production'
@@ -12,7 +13,7 @@ import * as selfcheck from './domain/selfcheck'
 import * as staffing from './domain/staffing'
 import * as stock from './domain/stock'
 import { terminationReasons, type TerminationReason } from './domain/termination'
-import { meals, serveKinds, shiftKinds, type Answer, type Command, type Meal, type ServeKind, type ShiftKind, type Unit } from './domain/types'
+import { meals, serveKinds, shiftKinds, supplyGroups, type Answer, type Command, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
 
 type Check<T> = (v: unknown) => T
 const bad = (): never => fail('Илгээсэн мэдээллийн хэлбэр буруу байна')
@@ -87,6 +88,16 @@ const table = {
   saveDoc: cmd(hygiene.saveDoc, maybe(id), obj({ name: text(), party: text(), from: day, to: day })),
   saveSettings: cmd(hygiene.saveSettings, obj({ headcount: num, budgetPerPortion: num, seasoning: num, productionLoss: num, gasStove: bool, centralWater: bool })),
   saveSelfCheck: cmd(selfcheck.saveSelfCheck, answers),
+  saveEquipment: cmd(facility.saveEquipment, maybe(id), obj({ name: text(100), place: text(100), serial: text(100), serviceDays: maybe(num) })),
+  retireEquipment: cmd(facility.retireEquipment, id, text()),
+  reportProblem: cmd(facility.reportProblem, id, text(500), bool),
+  closeRepair: cmd(facility.closeRepair, id, text(500), num),
+  recordService: cmd(facility.recordService, id, text(500), num),
+  saveSupply: cmd(facility.saveSupply, maybe(id), obj({ name: text(100), group: keysOf<SupplyGroup>(supplyGroups), unit: text(20), minStock: num })),
+  receiveSupply: cmd(facility.receiveSupply, id, num, num),
+  issueSupply: cmd(facility.issueSupply, id, num, maybe(id), text()),
+  writeOffSupply: cmd(facility.writeOffSupply, id, num, text()),
+  countSupply: cmd(facility.countSupply, id, num),
 }
 type Table = typeof table
 type Commands = { [K in keyof Table]: (...args: Parameters<Table[K]['make']>) => NamedCommand }
@@ -106,5 +117,5 @@ export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
   saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, issueToOrder, returnFromOrder, writeOff, recordCount,
   saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemp, takeSample, discardSample, completeDuty, saveDoc,
-  saveSettings, saveSelfCheck,
+  saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,
 } = commands

@@ -2,20 +2,26 @@ import { useState } from 'react'
 import { saveSettings } from '../commands'
 import { timeUb } from '../domain/dates'
 import { useRun, useStore } from '../store'
-import { Confirm, Err, Field, Num, num, personName, Table } from '../ui'
+import { Confirm, Err, Field, Num, num, personName, Table, Tabs } from '../ui'
 
-export function SetupPage() {
+export function SetupPage({ sub }: { sub: string }) {
+  return <><h1>Тохиргоо</h1><Tabs current={sub === 'log' ? 'setup-log' : 'setup'} items={[['setup', 'Үндсэн'], ['setup-log', 'Өөрчлөлтийн түүх']]} />{sub === 'log' ? <Log /> : <Basics />}</>
+}
+
+function Log() {
+  const { s } = useStore()
+  return <Table limit={50} className="wrap" head={['Юу', 'Хэн', 'Хэзээ']} rows={[...s.audit].reverse().map((a, i, all) => ({ key: `${all.length - i}`, cells: [a.text, personName(s, a.by), timeUb(a.at)] }))} />
+}
+
+function Basics() {
   const { s, allow, reset, online } = useStore()
   const { error, act } = useRun()
   const x = s.settings
   const [f, setF] = useState({ headcount: String(x.headcount), budget: String(x.budgetPerPortion), seasoning: String(x.seasoning * 100), loss: String(x.productionLoss * 100), gasStove: x.gasStove, centralWater: x.centralWater })
   const [msg, setMsg] = useState('')
-  const [limit, setLimit] = useState(50)
   const edit = allow('staff', 'edit')
-  const log = [...s.audit].reverse()
   return (
     <>
-      <h1>Тохиргоо</h1>
       <form className="panel" onSubmit={(e) => { e.preventDefault(); setMsg(''); act(saveSettings({ headcount: num(f.headcount), budgetPerPortion: num(f.budget), seasoning: num(f.seasoning) / 100, productionLoss: num(f.loss) / 100, gasStove: f.gasStove, centralWater: f.centralWater }), () => setMsg('✓ Хадгалагдлаа')) }}>
         <fieldset disabled={!edit}>
           <div className="fields">
@@ -33,9 +39,6 @@ export function SetupPage() {
       </form>
       {!online && <div className="panel"><h2>Demo өгөгдөл</h2><p className="muted">Өөрчлөлт зөвхөн энэ хөтчид хадгалагдана. Demo горимд нэвтрэлт байхгүй: хэн ч дээд сонголтоос өөр хүн болж чадна.</p>
           <Confirm className="danger" label="Demo-г шинээр эхлүүлэх" ask="Таны бүх өөрчлөлт устана." yes="Устгаад эхлүүлэх" onYes={reset} /></div>}
-      <section><h2>Өөрчлөлтийн түүх</h2>
-        <Table className="wrap" head={['Юу', 'Хэн', 'Хэзээ']} rows={log.slice(0, limit).map((a, i) => ({ key: `${log.length - i}`, cells: [a.text, personName(s, a.by), timeUb(a.at)] }))} />
-        {log.length > limit && <p><button onClick={() => setLimit(limit + 100)}>Цааш үзэх ({log.length - limit})</button></p>}</section>
     </>
   )
 }

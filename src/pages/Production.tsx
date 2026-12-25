@@ -7,10 +7,10 @@ import { fullName } from '../domain/names'
 import { recipeOf, serveLimits, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
 import { issuedFor, stockLine, usableQty } from '../domain/stock'
-import type { ProductionOrder } from '../domain/types'
+import { meals, type AppState, type ProductionOrder } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Confirm, Err, Field, fromBig, Num, num, personName, Table, Tag, toBig } from '../ui'
+import { bigUnit, Confirm, Empty, Err, Field, fromBig, Meter, Num, num, personName, Table, Tag, toBig } from '../ui'
 
 export const orderTag = (o: ProductionOrder) =>
   o.status === 'done' ? <Tag tone="good">✓ Дууссан</Tag> : o.status === 'started' ? <Tag tone="warn">Хийж байна</Tag> : o.status === 'cancelled' ? <Tag>Цуцалсан</Tag> : <Tag>Хүлээж буй</Tag>
@@ -31,27 +31,38 @@ function Assign({ o }: { o: ProductionOrder }) {
   return <><Field label="Хариуцагч"><select value={o.assigneeId ?? ''} onChange={(e) => act(assignOrder(o.id, e.target.value || null))}><option value="">Сонгох</option>{people.map((e) => <option key={e.id} value={e.id}>{fullName(e)}</option>)}</select></Field><Err>{error}</Err></>
 }
 
+/** Нэг хоолны явц: дутуу алхам нь дараагийн ажил */
+function Steps({ s, o }: { s: AppState; o: ProductionOrder }) {
+  const steps: [string, boolean][] = [
+    ['Хариуцагч', !!o.assigneeId], ['Орц', issuedFor(s, o.id).size > 0], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
+    ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
+  ]
+  return <ol className="steps">{steps.map(([name, ok]) => <li key={name} className={ok ? 'done' : ''}><span aria-hidden="true">{ok ? '✓' : ''}</span>{name}<span className="sr">{ok ? ': болсон' : ': болоогүй'}</span></li>)}</ol>
+}
+
 function DayPage({ day }: { day: string }) {
-  const { s, today } = useStore()
+  const { s, today, allow } = useStore()
   const orders = sortOrders(s.orders.filter((o) => o.day === day && o.status !== 'cancelled'))
   return (
     <>
       <div className="head">
-        <h1>Үйлдвэрлэл: {day === today ? 'өнөөдөр' : `${dayNames[weekday(day)]} ${day.slice(5).replace('-', '.')}`}</h1>
-        <div className="actions"><a className="button" href={`#production-${addDays(day, -1)}`}>← Өмнөх</a>{day !== today && <a className="button" href="#production">Өнөөдөр</a>}<a className="button" href={`#production-${addDays(day, 1)}`}>Дараах →</a></div>
+        <h1>Үйлдвэрлэл <small className="inline">{day === today ? 'өнөөдөр' : `${dayNames[weekday(day)]} ${day.slice(5).replace('-', '.')}`}</small></h1>
+        <div className="actions pager"><a className="button" href={`#production-${addDays(day, -1)}`}>← Өмнөх</a>{day !== today && <a className="button" href="#production">Өнөөдөр</a>}<a className="button" href={`#production-${addDays(day, 1)}`}>Дараах →</a></div>
       </div>
-      {orders.length === 0 && <p>Энэ өдөрт даалгавар алга. <a href={`#menu-${day}`}>Цэсийг батлахад</a> даалгавар автоматаар үүснэ.</p>}
-      {orders.map((o) => {
+      {orders.length === 0 && <Empty>Энэ өдөрт даалгавар алга. <a href={`#menu-${day}`}>Цэсийг батлахад</a> автоматаар үүснэ.</Empty>}
+      {orders.length > 0 && <><p className="muted">{orders.filter((o) => o.status === 'done').length} / {orders.length} дууссан · {orders.reduce((n, o) => n + o.portions, 0)} порц</p><Meter percent={(orders.filter((o) => o.status === 'done').length / orders.length) * 100} /></>}
+      {meals.map((meal) => { const mine = orders.filter((o) => o.meal === meal); return mine.length > 0 && <section key={meal}><h2>{meal}</h2><div className="grid wide">{mine.map((o) => {
         const issued = issuedFor(s, o.id).size > 0
         return (
-          <section className="panel order" key={o.id}>
+          <article className="panel order" key={o.id}>
             <div className="head"><h2><a href={`#production-${o.id}`}>{recipeOf(s, o).name}</a></h2>{orderTag(o)}</div>
-            <p className="muted">{o.meal} · {o.portions} порц · картын {o.version}-р хувилбар · {issued ? 'орц олгосон' : 'орц олгоогүй'}{o.status === 'done' && ` · гарсан ${o.served}, хаясан ${o.made! - o.served!}`}</p>
+            <p className="muted">{o.portions} порц{o.status === 'done' && ` · гарсан ${o.served}, хаясан ${o.made! - o.served!}`}</p>
+            <Steps s={s} o={o} />
             <Assign o={o} />
-            <p><a className="button" href={`#production-${o.id}`}>{o.status === 'done' ? 'Дэлгэрэнгүй' : 'Нээж ажиллах'}</a></p>
-          </section>
+            <div className="actions"><a className={o.status === 'done' ? 'button' : 'button primary'} href={`#production-${o.id}`}>{o.status === 'done' ? 'Дэлгэрэнгүй' : !issued && allow('stock', 'edit') ? 'Орц олгох' : o.status === 'started' ? 'Дуусгах' : 'Нээх'}</a></div>
+          </article>
         )
-      })}
+      })}</div></section> })}
     </>
   )
 }
@@ -72,12 +83,14 @@ function OrderPage({ o }: { o: ProductionOrder }) {
       <a href={`#production-${o.day}`}>← {o.day}</a>
       <div className="head"><h1>{r.name}</h1>{orderTag(o)}</div>
       <p className="muted">{o.meal} · {o.portions} порц · {r.id}, {o.version}-р хувилбар{allow('norms', 'view') && ` · нормоор ${money(o.normCost)}/порц`}</p>
+      <Steps s={s} o={o} />
       <div className="panel"><Assign o={o} />
         <Err>{error}</Err>
         <div className="actions">
           {o.status === 'planned' && allow('production', 'edit') && <button className="primary" onClick={() => act(startOrder(o.id))}>Эхлүүлэх</button>}
           {!sample && (o.status === 'started' || o.status === 'done') && o.day >= addDays(today, -1) && allow('hygiene', 'edit') && <button onClick={() => act(takeSample(o.id, sampleRule.grams))}>Дээж авсан ({sampleRule.grams} г)</button>}
           {sample && <Tag tone="good">✓ Дээж авсан, {sample.keepUntil} хүртэл</Tag>}
+          <button onClick={() => window.print()}>Хэвлэх</button>
         </div>
         {o.status === 'planned' && issued.size === 0 && <p className="muted">Агуулахаас орц хараахан олгоогүй.</p>}
       </div>
@@ -94,7 +107,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
       <section>
         <div className="head"><h2>Орц, {o.portions} порцод</h2>
           {allow('stock', 'edit') && !mode && <div className="actions">
-            {open && <button className="primary" onClick={() => setMode('issue')}>Орц олгох</button>}
+            {open && <button className={issued.size ? '' : 'primary'} onClick={() => setMode('issue')}>{issued.size ? 'Нэмж олгох' : 'Орц олгох'}</button>}
             {[...issued.values()].some((q) => q > 0) && <button onClick={() => setMode('return')}>Буцаалт авах</button>}
           </div>}
         </div>

@@ -122,6 +122,51 @@ export const shiftKinds = { morning: { name: 'Өглөө', time: '06:00–15:00'
 export type ShiftKind = keyof typeof shiftKinds
 export interface Shift { id: string; employeeId: string; day: Day; kind: ShiftKind; workedHours: number | null }
 
+export interface Equipment {
+  id: string
+  name: string
+  place: string
+  serial: string | null
+  /** Хэдэн хоног тутам үйлчилгээ хийх. null = төлөвлөгөөгүй */
+  serviceDays: number | null
+  addedDay: Day
+  retiredDay: Day | null
+}
+export const maintenanceKinds = { repair: 'Засвар', service: 'Үйлчилгээ' } as const
+/** Эвдрэл мэдээлэхэд нээгдэж, засахад хаагдана. Төлөвлөгөөт үйлчилгээ шууд хаалттай бүртгэгдэнэ. */
+export interface Maintenance {
+  id: string
+  equipmentId: string
+  kind: keyof typeof maintenanceKinds
+  day: Day
+  problem: string
+  /** Төхөөрөмж ажиллахгүй болсон */
+  stopped: boolean
+  reportedBy: string
+  doneDay: Day | null
+  work: string | null
+  cost: number | null
+  doneBy: string | null
+}
+export const supplyGroups = { cleaning: 'Цэвэрлэгээ, ариутгал', utensil: 'Сав суулга, хэрэгсэл', clothing: 'Ажлын хувцас', other: 'Бусад' } as const
+export type SupplyGroup = keyof typeof supplyGroups
+export interface Supply { id: string; name: string; group: SupplyGroup; unit: string; minStock: number; price: number }
+export const supplyMoveTypes = { receipt: 'Орлого', issue: 'Олголт', count: 'Тооллого', waste: 'Акт' } as const
+export interface SupplyMove {
+  id: string
+  at: string
+  day: Day
+  type: keyof typeof supplyMoveTypes
+  supplyId: string
+  /** + орлого, − зарлага */
+  qty: number
+  unitCost: number
+  /** Хүнд олгосон бол */
+  employeeId: string | null
+  note: string | null
+  by: string
+}
+
 export interface Settings {
   headcount: number
   budgetPerPortion: number
@@ -152,6 +197,10 @@ export interface AppState {
   dutyLogs: DutyLog[]
   docs: ContractDoc[]
   selfChecks: SelfCheck[]
+  equipment: Equipment[]
+  maintenance: Maintenance[]
+  supplies: Supply[]
+  supplyMoves: SupplyMove[]
   settings: Settings
   audit: { at: string; by: string; text: string }[]
 }

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import init from '../supabase/migrations/20261224193924_food_production_init.sql?raw'
 import google from '../supabase/migrations/20261224194328_food_production_google_login.sql?raw'
+import facility from '../supabase/migrations/20261225090000_food_production_facility.sql?raw'
 import { demoState } from '../src/data/demo'
 import { addDays, todayUb, weekStart } from '../src/domain/dates'
 import type { AppState } from '../src/domain/types'
@@ -45,14 +46,14 @@ const newStaff = async (firstName: string, positionId: string, email: string) =>
 type Staff = Awaited<ReturnType<typeof newStaff>>
 let chef: Staff, keeper: Staff, cook: Staff
 
-beforeAll(async () => { srv = await testServer(init, google); await load(srv.owner) })
+beforeAll(async () => { srv = await testServer(init, google, facility); await load(srv.owner) })
 
 describe('зөрүү', () => {
   it('demo төлөв: хүснэгт рүү хадгалаад уншихад яг ижил', async () => {
     const s = demoState(today)
     const empty = { ...s, ...Object.fromEntries(Object.entries(s).filter(([, v]) => Array.isArray(v)).map(([k]) => [k, []])), access: {}, certs: {} } as AppState
     expect(applyChanges(empty, diff(empty, s))).toEqual(s)
-    const other = await testServer(init, google)
+    const other = await testServer(init, google, facility)
     const site = (await other.one<{ id: string }>(`insert into sites (slug, name) values ('demo', 'Demo') returning id`))!.id
     const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     const tables = Object.fromEntries(Object.entries(diff(empty, s).tables).map(([t, c]) => [t, { put: c.put!.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), v]))) }]))
@@ -94,6 +95,17 @@ describe('нэвтрэлт', () => {
     await srv.pg.exec(`update sites set owner_email = 'later@example.test'`)
     expect((await send('later@example.test', { action: 'load' })).body.code).toBe('no_login')
   })
+})
+
+it('аж ахуйн migration: хуучин 9 баганатай эрхийг нөхөж, менежерт эрх олгох эрх өгнө', async () => {
+  const old = await testServer(init, google)
+  await old.pg.exec(`insert into positions (site_id, id, name, is_active) select '${old.site}', x, x, true from unnest(array['production-manager', 'cook', 'custom']) x`)
+  const nine = `array['edit','view','view','approve','view','approve','view','view','view']`
+  await old.pg.exec(`insert into position_access (site_id, position_id, levels) select '${old.site}', x, ${nine} from unnest(array['production-manager', 'cook', 'custom']) x`)
+  await old.pg.exec(facility)
+  await old.pg.exec('set search_path = food_production, public')
+  const rows = (await old.pg.query<{ position_id: string; levels: string[] }>('select position_id, levels from position_access order by position_id')).rows
+  expect(rows.map((r) => [r.position_id, r.levels.length, r.levels[0], r.levels[9]])).toEqual([['cook', 10, 'edit', 'view'], ['custom', 10, 'edit', 'none'], ['production-manager', 10, 'approve', 'approve']])
 })
 
 describe('сервер дүрмийг өөрөө шалгана', () => {
@@ -146,6 +158,26 @@ describe('сервер дүрмийг өөрөө шалгана', () => {
     expect([a.status, b.status].sort()).toEqual([200, 422])
     await load(srv.owner)
     expect(state(srv.owner).shifts).toHaveLength(1)
+  })
+  it('аж ахуй: тогооч мэдээлж, нярав засна; үнэ, зардал тогоочид очихгүй; хаагдсан засвар өөрчлөгдөхгүй', async () => {
+    await okRun(srv.owner, cmd.saveEquipment(null, { name: 'Зуух', place: '', serial: '', serviceDays: 90 }))
+    const e = state(srv.owner).equipment[0]!.id
+    await load(keeper.token); await load(chef.token)
+    await okRun(chef.token, cmd.reportProblem(e, 'Асахгүй', true))
+    await load(keeper.token)
+    const m = state(keeper.token).maintenance[0]!.id
+    expect((await run(chef.token, cmd.closeRepair(m, 'Зассан', 1000))).body.error).toMatch('эрх алга')
+    await okRun(keeper.token, cmd.closeRepair(m, 'Сэнс сольсон', 1000))
+    await okRun(keeper.token, cmd.saveSupply(null, { name: 'Бээлий', group: 'cleaning', unit: 'ш', minStock: 1 }))
+    const x = state(keeper.token).supplies[0]!.id
+    await okRun(keeper.token, cmd.receiveSupply(x, 10, 500))
+    await okRun(keeper.token, cmd.issueSupply(x, 2, chef.employeeId, ''))
+    await okRun(srv.owner, cmd.addEmployee(person('Тогооч2', 'cook', 'cook2@example.test')))
+    await load('cook2@example.test')
+    const seen = state('cook2@example.test')
+    expect([seen.maintenance[0]!.cost, seen.supplies[0]!.price, seen.supplyMoves[0]!.unitCost]).toEqual([null, 0, 0])
+    await expect(srv.pg.exec(`update maintenance set cost = 1`)).rejects.toThrow('өөрчлөхгүй')
+    await expect(srv.pg.exec(`delete from supply_moves`)).rejects.toThrow('өөрчлөхгүй')
   })
   it('имэйл солиход хуучин нь, ажлаас гарахад тэр даруй хаагдана', async () => {
     const e = state(srv.owner).employees.find((x) => x.id === keeper.employeeId)!

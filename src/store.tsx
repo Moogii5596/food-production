@@ -15,7 +15,7 @@ const defaultUser = 'demo-2'
 function load(today: Day): AppState {
   try {
     const s = JSON.parse(localStorage.getItem(stateKey) ?? 'null') as AppState | null
-    if (s?.schema === 1 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
+    if (s?.schema === 2 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
   } catch { /* эвдэрсэн хадгалалт: demo-оор эхэлнэ */ }
   return demoState(today)
 }
@@ -82,9 +82,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   return <Context.Provider value={value}>{children}</Context.Provider>
 }
 
+/** «Хадгаллаа» мэдэгдэл. App нэг удаа сонсоно. */
+export const savedEvent = 'food-production:saved'
+
 /** Нэг маягтын алдаа + үйлдэл */
 export function useRun() {
   const { run } = useStore()
   const [error, setError] = useState<string | null>(null)
-  return { error, act: async (c: NamedCommand, then?: () => void) => { const e = await run(c); setError(e); if (!e) then?.() } }
+  return { error, act: async (c: NamedCommand, then?: () => void) => { const e = await run(c); setError(e); if (!e) { dispatchEvent(new Event(savedEvent)); then?.() } } }
 }

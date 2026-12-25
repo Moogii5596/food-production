@@ -4,6 +4,8 @@ import type { AppState, Ctx } from './types'
 export const modules = {
   staff: 'Ажилтан', recipes: 'Тех карт', norms: 'Орцын норм', menu: 'Цэс', production: 'Үйлдвэрлэл',
   stock: 'Агуулах', hygiene: 'Эрүүл ахуй', reports: 'Тайлан', payment: 'Төлбөр',
+  // Шинийг зөвхөн ард нь нэмнэ: хадгалсан эрх байрлалаараа уншигдана
+  facility: 'Аж ахуй',
 } as const
 export type Module = keyof typeof modules
 export const moduleKeys = Object.keys(modules) as Module[]
@@ -15,14 +17,14 @@ const decode = { '-': 'none', v: 'view', e: 'edit', a: 'approve' } as const
 const row = (s: string): Access[] => [...s].map((c) => decode[c as keyof typeof decode])
 /** Анхны загвар. Багана нь `modules`-ийн дараалал. Программ дотроос өөрчилнө. */
 export const defaultAccess: Record<string, Access[]> = {
-  director: row('vvvvvvvvv'),
-  'production-manager': row('evvavavvv'),
-  'head-chef': row('-aeee-vv-'),
-  'shift-lead': row('-v-ve-e--'),
-  cook: row('-v-ve-e--'),
-  storekeeper: row('--vvveev-'),
-  'hygiene-officer': row('vv-v--av-'),
-  accountant: row('--vv-v-va'),
+  director: row('vvvvvvvvvv'),
+  'production-manager': row('avvavavvva'),
+  'head-chef': row('-aeee-vv-v'),
+  'shift-lead': row('-v-ve-e--v'),
+  cook: row('-v-ve-e--v'),
+  storekeeper: row('--vvveev-e'),
+  'hygiene-officer': row('vv-v--av-v'),
+  accountant: row('--vv-v-vav'),
 }
 
 export function accessOf(s: AppState, userId: string, module: Module): Access {
@@ -39,11 +41,11 @@ export const log = (s: AppState, c: Ctx, text: string): AppState => ({ ...s, aud
 
 export function setAccess(positionId: string, module: Module, level: Access) {
   return (s: AppState, c: Ctx): AppState => {
-    require(s, c, 'staff', 'edit')
+    require(s, c, 'staff', 'approve')
     const me = s.employees.find((e) => e.id === c.userId)
     if (me?.positionId === positionId) fail('Өөрийн албан тушаалын эрхийг өөрчлөхгүй')
     const cur = s.access[positionId] ?? moduleKeys.map((): Access => 'none')
-    const next = cur.map((a, i) => (i === moduleKeys.indexOf(module) ? level : a))
+    const next = moduleKeys.map((m, i): Access => (m === module ? level : cur[i] ?? 'none'))
     const name = s.positions.find((p) => p.id === positionId)?.name ?? fail('Албан тушаал олдсонгүй')
     return log({ ...s, access: { ...s.access, [positionId]: next } }, c, `Эрх: ${name}, ${modules[module]} → ${accessLabels[level]}`)
   }

@@ -1,56 +1,74 @@
+import { useState } from 'react'
 import { addDays, weekday, weekStart, dayNames } from '../domain/dates'
 import { recipeOf } from '../domain/production'
 import { alerts, dailyCost, sortOrders, stockReport, summary } from '../domain/reports'
-import { shiftKinds } from '../domain/types'
+import { meals, shiftKinds } from '../domain/types'
 import { Bars } from '../chart'
 import { money } from '../format'
+import { Icon, type IconName } from '../icons'
 import { useStore } from '../store'
-import { personName, Tag } from '../ui'
+import { Empty, Meter, personName, Stat } from '../ui'
 import { orderTag } from './Production'
 
+const firstAlerts = 6
 export function HomePage() {
   const { s, today, userId, allow } = useStore()
+  const [all, setAll] = useState(false)
   const from = addDays(today, -13)
   const sum = summary(s, addDays(today, -6), today, today)
   const days = dailyCost(s, from, today)
   const list = alerts(s, today).filter((a) => allow(a.module, 'view'))
   const high = list.filter((a) => a.level === 'high').length
   const orders = sortOrders(s.orders.filter((o) => o.day === today && o.status !== 'cancelled'))
-  const portions = orders.reduce((n, o) => n + o.portions, 0)
-  const waiting = s.recipes.filter((r) => r.status === 'draft').length + s.purchases.filter((p) => p.status === 'draft').length
-    + s.menus.filter((m) => m.status === 'draft' && m.items.length && m.weekStart >= weekStart(today)).length
+  const finished = orders.filter((o) => o.status === 'done').length
+  const draftMenu = s.menus.find((m) => m.status === 'draft' && m.items.length && m.weekStart >= weekStart(today))
+  const waiting: [number, string][] = [
+    [allow('menu', 'approve') && draftMenu ? 1 : 0, `#menu-${draftMenu?.weekStart}`],
+    [allow('stock', 'approve') ? s.purchases.filter((p) => p.status === 'draft').length : 0, '#stock-purchases'],
+    [allow('recipes', 'approve') ? s.recipes.filter((r) => r.status === 'draft').length : 0, '#recipes-drafts'],
+  ]
+  const waits = waiting.reduce((n, [k]) => n + k, 0)
   const shifts = s.shifts.filter((x) => x.employeeId === userId && x.day >= today && x.day < addDays(today, 7)).sort((a, b) => a.day.localeCompare(b.day))
-  const money_ = allow('norms', 'view')
-  const kpis: [string, string, string, string?][] = [
-    ['Өнөөдөр хийх', `${portions} порц`, `${orders.filter((o) => o.status === 'done').length} / ${orders.length} даалгавар дууссан`, '#production'],
-    ...(money_ ? [['Порцын өртөг, 7 хоног', sum.perPortion ? money(sum.perPortion) : '–', `төсөв ${money(s.settings.budgetPerPortion)}`, '#reports'] as [string, string, string, string]] : []),
-    ['Хаягдал, 7 хоног', sum.wastePercent === null ? '–' : `${sum.wastePercent.toFixed(1)}%`, money_ ? money(sum.wasteCost) : `${sum.made - sum.served} порц`, '#reports'],
-    ['Эрүүл ахуйн биелэлт', sum.hygienePercent === null ? '–' : `${sum.hygienePercent.toFixed(0)}%`, 'сүүлийн 7 хоног', '#hygiene'],
-    ['Дутагдах бараа', String(stockReport(s, today).filter((r) => r.low).length), 'доод үлдэгдлээс бага', '#stock-purchases'],
-    ['Батлуулах', String(waiting), 'карт, цэс, захиалга', '#home'],
+  const prices = allow('norms', 'view')
+  const low = stockReport(s, today).filter((r) => r.low).length
+  const actions: [boolean, IconName, string, string][] = [
+    [allow('production', 'edit'), 'production', 'Үйлдвэрлэл', '#production'],
+    [allow('stock', 'edit') && !allow('production', 'edit'), 'stock', 'Орц олгох', '#stock'],
+    [allow('hygiene', 'edit'), 'hygiene', 'Хэм бүртгэх', '#hygiene'],
+    [allow('menu', 'edit'), 'menu', 'Ирэх 7 хоногийн цэс', `#menu-${addDays(weekStart(today), 7)}`],
+    [allow('facility', 'view'), 'facility', 'Эвдрэл мэдээлэх', '#facility-report'],
   ]
   return (
     <>
-      <h1>{dayNames[weekday(today)]}, {today}</h1>
-      <div className="kpis">{kpis.map(([name, value, note]) => <div key={name}><small>{name}</small><strong>{value}</strong><small>{note}</small></div>)}</div>
+      <h1>{dayNames[weekday(today)]} <small className="inline">{today.replaceAll('-', '.')}</small></h1>
+      <nav className="quick" aria-label="Түргэн үйлдэл">{actions.filter(([ok]) => ok).map(([, icon, name, href]) => <a key={href} href={href}><Icon name={icon} />{name}</a>)}</nav>
+      <div className="kpis">
+        {waits > 0 && <Stat name="Таныг хүлээж байна" value={waits} note="батлах зүйл" href={waiting.find(([k]) => k)![1]} tone="warn" />}
+        {prices && <Stat name="Порцын өртөг, 7 хоног" value={sum.perPortion ? money(sum.perPortion) : '–'} note={`төсөв ${money(s.settings.budgetPerPortion)}`} href={allow('reports', 'view') ? '#reports' : undefined} tone={sum.perPortion && sum.perPortion > s.settings.budgetPerPortion ? 'bad' : undefined} />}
+        <Stat name="Хаягдал, 7 хоног" value={sum.wastePercent === null ? '–' : `${sum.wastePercent.toFixed(1)}%`} note={prices ? money(sum.wasteCost) : `${sum.made - sum.served} порц`} />
+        <Stat name="Эрүүл ахуй, 7 хоног" value={sum.hygienePercent === null ? '–' : `${sum.hygienePercent.toFixed(0)}%`} note="бүртгэлийн биелэлт" href={allow('hygiene', 'view') ? '#hygiene' : undefined} />
+        {allow('stock', 'view') && <Stat name="Дутагдах бараа" value={low} note="доод үлдэгдлээс бага" href="#stock-purchases" tone={low ? 'warn' : undefined} />}
+      </div>
       <div className="split">
         <section>
-          <h2>Анхаарах зүйлс <small className="inline">{high} яаралтай, нийт {list.length}</small></h2>
-          {list.length === 0 && <p className="muted">Анхаарах зүйл алга.</p>}
-          <ul className="alerts">{list.map((a) => <li key={a.text}><a href={a.href}><Tag tone={a.level === 'high' ? 'bad' : 'warn'}>{a.level === 'high' ? '! Яаралтай' : 'Анхаар'}</Tag><span>{a.text}</span></a></li>)}</ul>
-        </section>
-        <section>
-          <h2>Өнөөдрийн даалгавар</h2>
-          {orders.length === 0 && <p className="muted">Өнөөдөр батлагдсан цэс алга.</p>}
-          <ul className="list">{orders.map((o) => (
-            <li key={o.id}><a href={`#production-${o.id}`}><span><b>{recipeOf(s, o).name}</b><small>{o.meal} · {o.portions} порц · {o.assigneeId ? personName(s, o.assigneeId) : 'хариуцагчгүй'}</small></span>{orderTag(o)}</a></li>
-          ))}</ul>
-  {money_ && days.length > 0 && (
-            <><h2>Порцын бодит өртөг, өдрөөр</h2>
+          <div className="head"><h2>Өнөөдрийн үйлдвэрлэл</h2>{orders.length > 0 && <span className="muted">{finished} / {orders.length} дууссан</span>}</div>
+          {orders.length > 0 && <Meter percent={(finished / orders.length) * 100} />}
+          {orders.length === 0 && <Empty>Өнөөдөр батлагдсан цэс алга. {allow('menu', 'view') && <a href="#menu">Цэс нээх</a>}</Empty>}
+          {meals.map((meal) => { const mine = orders.filter((o) => o.meal === meal); return mine.length > 0 && <div key={meal}><h3>{meal}</h3><ul className="list">{mine.map((o) => (
+            <li key={o.id}><a href={`#production-${o.id}`}><span><b>{recipeOf(s, o).name}</b><small>{o.portions} порц · {o.assigneeId ? personName(s, o.assigneeId) : 'хариуцагчгүй'}</small></span>{orderTag(o)}</a></li>
+          ))}</ul></div> })}
+          {prices && days.length > 0 && (
+            <><h2>Порцын өртөг, өдрөөр</h2>
               <div className="panel"><Bars label="Порцын бодит өртөг өдрөөр, төсвийн шугамтай" line={s.settings.budgetPerPortion} lineLabel="Төсөв" data={days.map((d) => ({ key: d.day, short: d.day.slice(5).replace('-', '.'), value: d.perPortion, note: `${d.served} порц` }))} /></div>
             </>
           )}
-          {shifts.length > 0 && <><h2>Миний ээлж</h2><p>{shifts.map((x) => `${dayNames[weekday(x.day)]} ${shiftKinds[x.kind].time}`).join(' · ')}</p></>}
+        </section>
+        <section>
+          <div className="head"><h2>Анхаарах зүйлс</h2>{high > 0 && <span className="muted">{high} яаралтай</span>}</div>
+          {list.length === 0 && <Empty>Анхаарах зүйл алга.</Empty>}
+          <ul className="list alerts">{(all ? list : list.slice(0, firstAlerts)).map((a) => <li key={a.text} className={a.level}><a href={a.href}><Icon name={a.module === 'payment' ? 'stock' : a.module} /><span>{a.level === 'high' && <span className="sr">Яаралтай: </span>}{a.text}</span></a></li>)}</ul>
+          {list.length > firstAlerts && <p><button onClick={() => setAll(!all)}>{all ? 'Хураах' : `Бүгдийг үзэх (${list.length})`}</button></p>}
+          {shifts.length > 0 && <><h2>Миний ээлж</h2><ul className="list">{shifts.map((x) => <li key={x.id}><div><b>{x.day === today ? 'Өнөөдөр' : dayNames[weekday(x.day)]}</b><span>{shiftKinds[x.kind].time}</span></div></li>)}</ul></>}
         </section>
       </div>
     </>

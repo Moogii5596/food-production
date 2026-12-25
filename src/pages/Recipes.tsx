@@ -6,24 +6,26 @@ import { allergensOf, draftRecipe, ingredientMap, missingFields, rates, recipeHe
 import { serveKinds, type Ingredient, type Recipe, type RecipeFields, type ServeKind, type Unit } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Confirm, Err, Field, fromBig, Num, num, personName, Table, Tag, toBig } from '../ui'
+import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, Modal, Num, num, personName, Table, Tag, toBig } from '../ui'
 
 export function RecipePages({ sub, norms }: { sub: string; norms?: boolean }) {
   const { s, allow } = useStore()
   if (norms) return <Norms />
   if (sub === 'new' && allow('recipes', 'edit')) return <Editor id={null} onClose={(id) => { location.hash = id ? `#recipes-${id}` : '#recipes' }} />
   if (versionsOf(s, sub).length) return <RecipePage key={sub} id={sub} />
-  return <RecipeList />
+  return <RecipeList key={sub} drafts={sub === 'drafts'} />
 }
 const tag = (r: Recipe) => r.status === 'approved' ? <Tag tone="good">✓ Батлагдсан</Tag> : r.status === 'draft' ? <Tag tone="warn">Ноорог</Tag> : <Tag>Архив</Tag>
 
-function RecipeList() {
+function RecipeList({ drafts }: { drafts: boolean }) {
   const { s, allow } = useStore()
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('')
+  const [status, setStatus] = useState<'all' | 'approved' | 'draft'>(drafts ? 'draft' : 'all')
   const map = ingredientMap(s)
   const heads = recipeHeads(s)
-  const shown = heads.filter((r) => (!category || r.category === category) && `${r.id} ${r.name}`.toLowerCase().includes(q.trim().toLowerCase()))
+  const waiting = (r: Recipe) => r.status === 'draft' || !!draftRecipe(s, r.id)
+  const shown = heads.filter((r) => (status === 'all' || (status === 'draft' ? waiting(r) : r.status === 'approved')) && (!category || r.category === category) && `${r.id} ${r.name}`.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <>
       <div className="head"><h1>Технологийн карт</h1>{allow('recipes', 'edit') && <a className="button primary" href="#recipes-new">+ Шинэ карт</a>}</div>
@@ -31,11 +33,12 @@ function RecipeList() {
         <input type="search" aria-label="Хайх" placeholder="Нэр, дугаараар хайх" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="Төрөл" value={category} onChange={(e) => setCategory(e.target.value)}><option value="">Бүх төрөл</option>{[...new Set(heads.map((r) => r.category))].map((c) => <option key={c}>{c}</option>)}</select>
       </div>
-      <p className="muted">{shown.length} карт</p>
-      <ul className="list cards">{shown.map((r) => (
-        <li key={r.id}><a href={`#recipes-${r.id}`}><span><b>{r.name}</b><small>{r.id} · {r.category}{r.status === 'approved' && draftRecipe(s, r.id) && ' · шинэ хувилбар хүлээж байна'}</small></span>
-          {allow('norms', 'view') ? <strong>{money(costRecipe(r, map, rates(s.settings)).total)}</strong> : tag(r)}</a></li>
-      ))}</ul>
+      <Chips label="Төлвөөр" value={status} onChange={setStatus} items={[['all', 'Бүгд', heads.length], ['approved', 'Батлагдсан', heads.filter((r) => r.status === 'approved').length], ['draft', 'Батлуулах', heads.filter(waiting).length]]} />
+      {shown.length === 0 && <Empty>Тохирох карт алга.</Empty>}
+      {[...new Set(shown.map((r) => r.category))].map((c) => <section key={c}><h2>{c} <small className="inline">{shown.filter((r) => r.category === c).length}</small></h2><ul className="list cards">{shown.filter((r) => r.category === c).map((r) => (
+        <li key={r.id}><a href={`#recipes-${r.id}`}><span><b>{r.name}</b><small>{r.id}{allow('norms', 'view') && ` · ${money(costRecipe(r, map, rates(s.settings)).total)}`}</small></span>
+          {r.status === 'approved' && draftRecipe(s, r.id) ? <Tag tone="warn">Шинэ хувилбар</Tag> : tag(r)}</a></li>
+      ))}</ul></section>)}
     </>
   )
 }
@@ -66,6 +69,7 @@ function RecipePage({ id }: { id: string }) {
       <div className="actions">
         {r.status === 'draft' && allow('recipes', 'approve') && <Confirm className="primary" label="Батлах" ask="Дараагийн цэс энэ хувилбараар явна." yes="Батлах" onYes={() => act(approveRecipe(id), () => setPicked(null))} />}
         {allow('recipes', 'edit') && <button onClick={() => setEditing(true)}>{draftRecipe(s, id) ? 'Ноорог засах' : 'Шинэ хувилбар үүсгэх'}</button>}
+        <button onClick={() => window.print()}>Хэвлэх</button>
       </div>
       {missing.length > 0 && <p className="note">Дутуу: {missing.join(', ')}. Албан шаардлагаар картад эдгээр бүрэн байна (А/166, 14-р асуулт).</p>}
       <div className="kpis three">
@@ -134,21 +138,23 @@ function Norms() {
   const { s, allow } = useStore()
   const [q, setQ] = useState('')
   const [edit, setEdit] = useState<Ingredient | 'new' | null>(null)
-  const shown = s.ingredients.filter((i) => `${i.name} ${i.group}`.toLowerCase().includes(q.trim().toLowerCase()))
+  const [group, setGroup] = useState('')
+  const groups = [...new Set(s.ingredients.map((i) => i.group))]
+  const shown = s.ingredients.filter((i) => (!group || i.group === group) && `${i.name} ${i.group}`.toLowerCase().includes(q.trim().toLowerCase()))
   const canEdit = allow('norms', 'edit')
   return (
     <>
-      <div className="head"><h1>Орцын норм, үнэ</h1>{canEdit && !edit && <button className="primary" onClick={() => setEdit('new')}>+ Орц</button>}</div>
+      <div className="head"><h1>Орцын норм, үнэ</h1>{canEdit && <button className="primary" onClick={() => setEdit('new')}>+ Орц</button>}</div>
       <p className="muted">Бохир = цэвэр ÷ цэвэр гарц. Үнэ солигдоход баталсан цэсийн өртөг өөрчлөгдөхгүй.</p>
-      {edit && <IngredientForm key={edit === 'new' ? 'new' : edit.id} i={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {edit && <Modal title={edit === 'new' ? 'Шинэ орц' : edit.name} onClose={() => setEdit(null)}><IngredientForm i={edit === 'new' ? null : edit} onClose={() => setEdit(null)} /></Modal>}
       <div className="filters"><input type="search" aria-label="Хайх" placeholder="Орц хайх" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      <p className="muted">{shown.length} орц</p>
-      <Table head={['Орц', 'Үнэ', 'Цэвэр гарц', '100 цэвэрт бохир', 'Өөрчлөлт', 'Доод үлдэгдэл', '']} rows={shown.map((i) => {
+      <Chips label="Бүлгээр" value={group} onChange={setGroup} items={[['', 'Бүгд', s.ingredients.length], ...groups.map((g): [string, string, number] => [g, g, s.ingredients.filter((i) => i.group === g).length])]} />
+      <Table limit={25} empty="Ийм орц алга." head={['Орц', 'Үнэ', 'Цэвэр гарц', '100 цэвэрт бохир', 'Өөрчлөлт', 'Доод үлдэгдэл', '']} rows={shown.map((i) => {
         const prev = i.prices.at(-2)?.price
         const diff = prev ? ((i.pricePerBase - prev) / prev) * 100 : 0
         return { key: i.id, cells: [<>{i.name}<small>{i.group}{i.allergens.length > 0 && ` · харшил: ${i.allergens.join(', ')}`}</small></>, `${money(i.pricePerBase)}/${bigUnit(i.unit)}`, `${Math.round(i.yieldRate * 100)}%`, quantity(grossQty(100, i.yieldRate), i.unit),
-          Math.abs(diff) >= 0.05 ? `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(1)}%` : '–', i.minStock ? quantity(i.minStock, i.unit) : '–',
-          canEdit ? <button onClick={() => { setEdit(i); window.scrollTo(0, 0) }} aria-label={`${i.name} засах`}>Засах</button> : null] }
+          Math.abs(diff) >= 0.05 ? `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(1)}%` : null, i.minStock ? quantity(i.minStock, i.unit) : null,
+          canEdit ? <button onClick={() => setEdit(i)} aria-label={`${i.name} засах`}>Засах</button> : null] }
       })} />
     </>
   )
@@ -160,11 +166,10 @@ function IngredientForm({ i, onClose }: { i: Ingredient | null; onClose: () => v
   const [f, setF] = useState({ name: i?.name ?? '', group: i?.group ?? '', unit: i?.unit ?? 'г' as Unit, y: i ? String(Math.round(i.yieldRate * 1000) / 10) : '100', price: String(i?.pricePerBase ?? ''), min: i ? toBig(i.minStock, i.unit) : '0', allergens: i?.allergens.join(', ') ?? '', supplierId: i?.supplierId ?? '' })
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p })
   return (
-    <form className="panel" onSubmit={(e) => {
+    <form onSubmit={(e) => {
       e.preventDefault()
       act(saveIngredient(i?.id ?? null, { name: f.name, group: f.group, unit: f.unit, yieldRate: num(f.y) / 100, pricePerBase: num(f.price), minStock: fromBig(f.min, f.unit), allergens: f.allergens.split(',').map((x) => x.trim()).filter(Boolean), supplierId: f.supplierId || null }), onClose)
     }}>
-      <h2>{i ? i.name : 'Шинэ орц'}</h2>
       <div className="fields">
         <Field label="Нэр"><input value={f.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} /></Field>
         <Field label="Бүлэг"><input list="groups" value={f.group} maxLength={50} onChange={(e) => set({ group: e.target.value })} /></Field>

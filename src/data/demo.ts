@@ -1,5 +1,6 @@
 // Зохиомол 200 хүний кемпийн сүүлийн 3 долоо хоног. Программын жинхэнэ командуудаар үүсгэдэг тул дүрэм зөрчсөн өгөгдөл гарахгүй.
 import { addDays, dayRange, weekday, weekStart, type Day } from '../domain/dates'
+import * as facility from '../domain/facility'
 import * as hygiene from '../domain/hygiene'
 import * as menu from '../domain/menu'
 import * as production from '../domain/production'
@@ -8,7 +9,7 @@ import { saveRecipeDraft } from '../domain/recipes'
 import { checkQuestions } from '../domain/selfcheck'
 import * as staffing from '../domain/staffing'
 import * as stock from '../domain/stock'
-import type { Answer, AppState, Command, Meal, ShiftKind } from '../domain/types'
+import type { Answer, AppState, Command, Meal, ShiftKind, SupplyGroup } from '../domain/types'
 import { baseState } from './base'
 
 const user = { manager: 'demo-2', chef: 'demo-3', lead: 'demo-4', keeper: 'demo-11', hygiene: 'demo-12', accountant: 'demo-13' }
@@ -162,6 +163,37 @@ export function demoState(today: Day): AppState {
   at(today, 9, user.chef, saveRecipeDraft(tsuivan.id, { ...tsuivan, items: tsuivan.items.map((i, k) => (k === 0 ? { ...i, netQty: 85 } : i)) }))
   const oil = s.ingredients.find((i) => i.name === 'Ургамлын тос')!
   at(today, 9, user.keeper, purchasing.createPurchase({ supplierId: 'sup-dry', dueDay: addDays(today, 2), lines: [{ ingredientId: oil.id, qty: 10000, price: oil.pricePerBase }] }))
+
+  // Аж ахуй
+  const machines: [string, string, number | null, number][] = [
+    ['Цахилгаан зуух, 6 нүхтэй', 'Халуун цех', 180, 150], ['Конвекцийн зуух', 'Халуун цех', 90, 88], ['Хөргөгч, мах', 'Агуулах', 90, 40],
+    ['Хөлдөөгч', 'Агуулах', 90, 95], ['Мах машин', 'Мах, загасны цех', 60, 20], ['Гурил зуурагч', 'Гурилын цех', 180, 60],
+    ['Аяга таваг угаагч', 'Угаалгын хэсэг', 60, 35], ['Агаар сэлгэлтийн сэнс', 'Халуун цех', null, 0],
+  ]
+  machines.forEach(([name, place, serviceDays, ago], i) => {
+    at(addDays(today, -200), 9, user.manager, facility.saveEquipment(null, { name, place, serial: `Жишээ-${101 + i}`, serviceDays }))
+    if (ago) at(addDays(today, -ago), 14, user.keeper, facility.recordService(s.equipment.at(-1)!.id, 'Төлөвлөгөөт үзлэг, цэвэрлэгээ', 60000 + i * 15000))
+  })
+  const machine = (name: string) => s.equipment.find((e) => e.name === name)!.id
+  at(addDays(today, -9), 11, 'demo-7', facility.reportProblem(machine('Мах машин'), 'Хутга мохсон, удаан татаж байна', false))
+  at(addDays(today, -7), 16, user.keeper, facility.closeRepair(s.maintenance.at(-1)!.id, 'Хутга сольсон', 85000))
+  at(addDays(today, -2), 13, 'demo-8', facility.reportProblem(machine('Аяга таваг угаагч'), 'Ус халаахгүй байна', true))
+  at(addDays(today, -1), 10, user.lead, facility.reportProblem(machine('Агаар сэлгэлтийн сэнс'), 'Чанга дуу гарч байна', false))
+
+  const goods: [string, SupplyGroup, string, number, number, number, number][] = [
+    // нэр, бүлэг, нэгж, доод, үнэ, орлого, олголт
+    ['Ариутгалын бодис', 'cleaning', 'л', 10, 9500, 40, 33], ['Аяга таваг угаагч шингэн', 'cleaning', 'л', 15, 6200, 60, 38], ['Нэг удаагийн бээлий', 'cleaning', 'хайрцаг', 10, 18000, 30, 21],
+    ['Хогийн уут, 120 л', 'cleaning', 'ш', 100, 350, 600, 340], ['Хоолны таваг', 'utensil', 'ш', 210, 8500, 240, 0], ['Халбага', 'utensil', 'ш', 220, 1800, 260, 0],
+    ['Тогоочийн хантааз', 'clothing', 'ш', 4, 65000, 24, 18], ['Гулгадаггүй гутал', 'clothing', 'хос', 4, 95000, 14, 11],
+  ]
+  for (const [name, group, unit, minStock, price, got, used] of goods) {
+    at(addDays(today, -30), 10, user.keeper, facility.saveSupply(null, { name, group, unit, minStock }))
+    const id = s.supplies.at(-1)!.id
+    at(addDays(today, -28), 10, user.keeper, facility.receiveSupply(id, got, price))
+    if (group === 'clothing') at(addDays(today, -20), 11, user.keeper, ...cooks.map((c) => facility.issueSupply(id, 2, c, '')), facility.issueSupply(id, used - 10, user.lead, ''))
+    else if (used) at(addDays(today, -6), 11, user.keeper, facility.issueSupply(id, used, null, 'Гал тогоо'))
+  }
+  at(addDays(today, -3), 18, user.keeper, facility.writeOffSupply(s.supplies.find((x) => x.name === 'Хоолны таваг')!.id, 14, 'Хагарсан'))
 
   return { ...s, audit: [...s.audit].sort((a, b) => a.at.localeCompare(b.at)) }
 }

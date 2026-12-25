@@ -21,7 +21,7 @@ const serveOf = (name: string, category: string): ServeKind =>
 
 export function baseState(startDay: string): AppState {
   return {
-    schema: 1,
+    schema: 2,
     positions: staffJson.positions as Position[],
     employees: staffJson.employees as Employee[],
     access: defaultAccess,
@@ -47,7 +47,7 @@ export function baseState(startDay: string): AppState {
       { id: 'freezer', name: 'Хөлдөөгч', min: null, max: -18, source: 'А/406, 7.10' },
       { id: 'sample', name: 'Дээжийн хөргөгч', min: 0, max: 4, source: 'А/166, 42' },
     ],
-    tempLogs: [], samples: [], dutyLogs: [], docs: [], selfChecks: [],
+    tempLogs: [], samples: [], dutyLogs: [], docs: [], selfChecks: [], equipment: [], maintenance: [], supplies: [], supplyMoves: [],
     settings: { headcount: 200, budgetPerPortion: 4200, seasoning: 0.03, productionLoss: 0.04, gasStove: true, centralWater: false },
     audit: [],
   }

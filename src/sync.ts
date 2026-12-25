@@ -25,6 +25,7 @@ export const tables: Record<string, Spec> = {
   menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), purchase_orders: field('purchases'), stock_moves: field('moves'),
   stock_counts: field('counts'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
   duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'),
+  equipment: field('equipment'), maintenance: field('maintenance'), supplies: field('supplies'), supply_moves: field('supplyMoves'),
   // Түлхүүргүй: зөвхөн ард нь нэмнэ
   audit_log: { key: [], get: (s) => s.audit, set: (s, rows) => ({ ...s, audit: rows as unknown as AppState['audit'] }) },
 }
@@ -72,6 +73,9 @@ export function redactor(s: AppState, userId: string) {
     if (!prices) {
       if (name === 'ingredients') return { ...row, pricePerBase: 0, prices: [] }
       if (name === 'production_orders') return { ...row, normCost: 0, norm: (row.norm as Row[]).map((n) => ({ ...n, price: 0 })) }
+      if (name === 'maintenance') return { ...row, cost: null }
+      if (name === 'supplies') return { ...row, price: 0 }
+      if (name === 'supply_moves') return { ...row, unitCost: 0 }
       if (name === 'stock_moves') return { ...row, unitCost: 0 }
       if (name === 'purchase_orders') return { ...row, lines: (row.lines as Row[]).map((l) => ({ ...l, price: 0 })) }
     }

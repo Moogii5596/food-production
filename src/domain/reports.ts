@@ -1,6 +1,7 @@
 import { baseSize } from './costing'
 import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
 import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
+import { equipmentStatus, supplyStatus } from './facility'
 import { fullName } from './names'
 import { recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
@@ -193,6 +194,12 @@ export function alerts(s: AppState, today: Day): Alert[] {
     const left = daysBetween(today, to)
     if (left <= 30) add(left < 0 ? 'high' : 'mid', 'staff', `#staff-${e.id}`, `${fullName(e)}: ${certNames[key]} ${left < 0 ? 'дууссан' : `${left} хоног үлдсэн`}`)
   }
+  for (const e of equipmentStatus(s, today)) {
+    if (e.open.length) add(e.stopped ? 'high' : 'mid', 'facility', '#facility', `${e.equipment.name}: ${e.stopped ? 'ажиллахгүй байна' : 'эвдрэл засагдаагүй'}, ${daysBetween(e.open[0]!.day, today) ? `${daysBetween(e.open[0]!.day, today)} хоног` : 'өнөөдрөөс'}`)
+    if (e.daysLeft !== null && e.daysLeft <= 7) add(e.daysLeft < 0 ? 'high' : 'mid', 'facility', '#facility', `${e.equipment.name}: үйлчилгээ ${e.daysLeft < 0 ? `${-e.daysLeft} хоног хоцорсон` : `${e.daysLeft} хоног үлдсэн`}`)
+  }
+  const lowSupply = supplyStatus(s).filter((x) => x.low)
+  if (n(lowSupply)) add('mid', 'facility', '#facility-supplies', `Аж ахуйн ${n(lowSupply)} бараа дутуу: ${lowSupply.slice(0, 3).map((x) => x.supply.name).join(', ')}${n(lowSupply) > 3 ? '…' : ''}`)
   const drafts = s.recipes.filter((r) => r.status === 'draft')
   if (n(drafts)) add('mid', 'recipes', '#recipes', `${n(drafts)} карт батлуулахаар хүлээж байна`)
   const nextWeek = s.menus.find((m) => m.status === 'draft' && m.items.length && addDays(m.weekStart, 6) >= today)

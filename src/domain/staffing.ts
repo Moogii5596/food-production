@@ -1,10 +1,10 @@
-import { log, require } from './access'
+import { can, log, require } from './access'
 import { addDays, daysBetween, isDay, weekStart, type Day } from './dates'
 import { fail, need } from './errors'
 import { fullName } from './names'
 import * as staff from './staff'
 import type { TerminationForm } from './termination'
-import { shiftKinds, type Certs, type Command, type ShiftKind } from './types'
+import { shiftKinds, type AppState, type Certs, type Command, type Ctx, type ShiftKind } from './types'
 
 /** Имэйл бол нэвтрэх эрх: хоёр хүн нэг хаягтай байхгүй */
 const uniqueEmail = <T extends staff.StaffState>(s: T, id: string): T => {
@@ -14,22 +14,37 @@ const uniqueEmail = <T extends staff.StaffState>(s: T, id: string): T => {
   return s
 }
 
+/**
+ * Нэвтрэх эрх олгох нь «Ажилтан: батална». «Засна» эрхтэй хүн нэр, утас, ээлж бүртгэнэ, харин
+ * Gmail, албан тушаалаар дамжуулж өөртөө эсвэл бусдад илүү эрх өгч чадахгүй.
+ */
+const admin = (s: AppState, c: Ctx) => can(s, c.userId, 'staff', 'approve')
+const adminOnly = (s: AppState, c: Ctx, what: string) => { if (!admin(s, c)) fail(`${what} «Ажилтан: батална» эрхтэй хүн хийнэ`) }
+/** Удирдлагын эрхтэй хүний бүртгэлийг доод эрхтэй хүн хөндөхгүй */
+const guard = (s: AppState, c: Ctx, id: string) => { if (id !== c.userId && can(s, id, 'staff', 'approve')) adminOnly(s, c, 'Эрх олгодог хүний бүртгэлийг') }
+
 export const addEmployee = (input: staff.EmployeeInput): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
+  if (input.email.trim()) adminOnly(s, c, 'Нэвтрэх Gmail бүртгэхийг')
   const id = c.id()
   return log(uniqueEmail(staff.createEmployee(s, id, input), id), c, `Ажилтан нэмэв: ${input.firstName.trim()}`)
 }
 export const editEmployee = (id: string, input: staff.EmployeeInput): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
   if (id === c.userId && (input.status !== 'ACTIVE' || input.positionId !== s.employees.find((e) => e.id === id)?.positionId)) fail('Өөрийн албан тушаал, төлөвийг өөрчлөхгүй')
-  const email = s.employees.find((e) => e.id === id)?.email ?? ''
+  guard(s, c, id)
+  const old = s.employees.find((e) => e.id === id)
+  const email = old?.email ?? ''
   const changed = input.email.trim() !== email
+  if (changed) adminOnly(s, c, 'Нэвтрэх Gmail солихыг')
+  if (email && old && (input.positionId !== old.positionId || input.status !== old.status)) adminOnly(s, c, 'Нэвтэрдэг хүний албан тушаал, төлөв солихыг')
   if (id === c.userId && changed && email) fail('Өөрийн имэйлийг өөрчлөхгүй: буруу бичвэл дахин нэвтэрч чадахгүй')
   return log(uniqueEmail(staff.updateEmployee(s, id, input), id), c, `Ажилтан зассан: ${input.firstName.trim()}${changed ? `, нэвтрэх имэйл: ${input.email.trim() || 'хассан'}` : ''}`)
 }
 export const dismissEmployee = (id: string, form: TerminationForm): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
   if (id === c.userId) fail('Өөрийгөө ажлаас гаргахгүй')
+  guard(s, c, id)
   const next = staff.terminateEmployee(s, id, form, c.today)
   const orders = next.orders.map((o) => (o.assigneeId === id && o.status === 'planned' ? { ...o, assigneeId: null } : o))
   const shifts = next.shifts.filter((x) => !(x.employeeId === id && x.day > form.date && x.workedHours === null))
@@ -37,10 +52,11 @@ export const dismissEmployee = (id: string, form: TerminationForm): Command => (
 }
 export const rehire = (id: string, newId: string, code: string): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
+  if (s.employees.find((e) => e.id === id)?.email) adminOnly(s, c, 'Нэвтэрдэг байсан хүнийг дахин авахыг')
   return log(uniqueEmail(staff.rehireEmployee(s, id, newId, code), newId), c, `Дахин ажилд авав: ${fullName(need(s.employees.find((e) => e.id === id), 'Ажилтан олдсонгүй'))}`)
 }
 export const putPosition = (id: string | null, name: string, isActive: boolean): Command => (s, c) => {
-  require(s, c, 'staff', 'edit')
+  require(s, c, 'staff', 'approve')
   return log(staff.savePosition(s, { id: id ?? c.id(), name, isActive }), c, `Албан тушаал: ${name.trim()}${isActive ? '' : ' (идэвхгүй)'}`)
 }
 

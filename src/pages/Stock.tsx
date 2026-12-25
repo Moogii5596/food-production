@@ -8,7 +8,7 @@ import { issuedFor, moveCost } from '../domain/stock'
 import { moveTypes, purchaseStatuses, type PurchaseOrder, type Supplier } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Confirm, Err, Field, fromBig, ingredientName, Num, num, personName, Table, Tabs, Tag, toBig } from '../ui'
+import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, num, personName, Table, Tabs, Tag, toBig } from '../ui'
 
 const tabs: [string, string][] = [['stock', 'Үлдэгдэл'], ['stock-purchases', 'Захиалга'], ['stock-count', 'Тооллого'], ['stock-moves', 'Хөдөлгөөн'], ['stock-suppliers', 'Нийлүүлэгч']]
 export function StockPages({ sub }: { sub: string }) {
@@ -20,26 +20,27 @@ export function StockPages({ sub }: { sub: string }) {
 function Balance() {
   const { s, today, allow } = useStore()
   const [q, setQ] = useState('')
-  const [only, setOnly] = useState(false)
+  const [only, setOnly] = useState<'all' | 'low' | 'expiry'>('all')
+  const [writing, setWriting] = useState(false)
   const all = stockReport(s, today)
-  const rows = all.filter((r) => (!only || r.low || r.expired || r.expiring) && (r.qty > 0 || r.ingredient.minStock > 0 || q) && r.ingredient.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const rows = all.filter((r) => (only === 'all' || (only === 'low' ? r.low : r.expired || r.expiring)) && (r.qty > 0 || r.ingredient.minStock > 0 || q) && r.ingredient.name.toLowerCase().includes(q.trim().toLowerCase()))
   const waiting = sortOrders(s.orders.filter((o) => (o.day === today || o.day === addDays(today, 1)) && (o.status === 'planned' || o.status === 'started') && !issuedFor(s, o.id).size))
   return (
     <>
       {waiting.length > 0 && <section><h2>Орц олгох даалгавар</h2><ul className="list">{waiting.map((o) => <li key={o.id}><a href={`#production-${o.id}`}><span><b>{recipeOf(s, o).name}</b><small>{o.day === today ? 'Өнөөдөр' : 'Маргааш'}, {o.meal.toLowerCase()} · {o.portions} порц</small></span><span>Олгох →</span></a></li>)}</ul></section>}
-      <h2>Үлдэгдэл <small className="inline">нийт {money(all.reduce((n, r) => n + r.value, 0))}</small></h2>
+      <div className="head"><h2>Үлдэгдэл {money(all.reduce((n, r) => n + r.value, 0)) !== money(0) && <small className="inline">нийт {money(all.reduce((n, r) => n + r.value, 0))}</small>}</h2>{allow('stock', 'edit') && <button onClick={() => setWriting(true)}>Барааг актлах</button>}</div>
       <div className="filters"><input type="search" aria-label="Хайх" placeholder="Бараа хайх" value={q} onChange={(e) => setQ(e.target.value)} />
-        <label className="check"><input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} /> Зөвхөн анхаарах</label></div>
-      <Table head={['Бараа', 'Үлдэгдэл', 'Доод', 'Дуусах', 'Үнэлгээ']} rows={rows.map((r) => ({
+        <Chips label="Бараа шүүх" value={only} onChange={setOnly} items={[['all', 'Бүгд'], ['low', 'Дутуу', all.filter((r) => r.low).length], ['expiry', 'Хугацаа', all.filter((r) => r.expired || r.expiring).length]]} /></div>
+      <Table limit={25} empty="Ийм бараа алга." head={['Бараа', 'Үлдэгдэл', 'Доод', 'Дуусах', 'Үнэлгээ']} rows={rows.map((r) => ({
         key: r.ingredient.id, cells: [<>{r.ingredient.name} {r.expired && <Tag tone="bad">! хугацаа дууссан</Tag>} {r.expiring && <Tag tone="warn">удахгүй дуусна</Tag>} {r.low && <Tag tone="warn">дутуу</Tag>}</>,
           <b>{quantity(r.qty, r.ingredient.unit)}</b>, r.ingredient.minStock ? quantity(r.ingredient.minStock, r.ingredient.unit) : '–', r.expiry?.slice(5).replace('-', '.') ?? '–', money(r.value)],
       }))} />
-      {allow('stock', 'edit') && <WriteOff />}
+      {writing && <Modal title="Гэмтсэн, хугацаа дууссан барааг актлах" onClose={() => setWriting(false)}><WriteOff onClose={() => setWriting(false)} /></Modal>}
     </>
   )
 }
 
-function WriteOff() {
+function WriteOff({ onClose }: { onClose: () => void }) {
   const { s, today } = useStore()
   const { error, act } = useRun()
   const [id, setId] = useState('')
@@ -48,15 +49,14 @@ function WriteOff() {
   const i = s.ingredients.find((x) => x.id === id)
   const inStock = stockReport(s, today).filter((r) => r.qty > 0)
   return (
-    <form className="panel" onSubmit={(e) => { e.preventDefault(); if (i) act(writeOff(id, fromBig(qty, i.unit), reason), () => { setId(''); setQty(''); setReason('') }) }}>
-      <h2>Гэмтсэн, хугацаа дууссан барааг актлах</h2>
+    <form onSubmit={(e) => { e.preventDefault(); if (i) act(writeOff(id, fromBig(qty, i.unit), reason), onClose) }}>
       <div className="fields">
         <Field label="Бараа"><select required value={id} onChange={(e) => setId(e.target.value)}><option value="">Сонгох</option>{inStock.map((r) => <option key={r.ingredient.id} value={r.ingredient.id}>{r.ingredient.name} ({quantity(r.qty, r.ingredient.unit)})</option>)}</select></Field>
         <Field label={`Хэмжээ${i ? `, ${bigUnit(i.unit)}` : ''}`}><Num value={qty} onChange={setQty} /></Field>
         <Field label="Шалтгаан"><input list="waste" value={reason} maxLength={100} onChange={(e) => setReason(e.target.value)} /></Field>
         <datalist id="waste">{['Ялзарсан', 'Хугацаа дууссан', 'Гэмтсэн', 'Асгарсан'].map((x) => <option key={x} value={x} />)}</datalist>
       </div>
-      <Err>{error}</Err><button>Актлах</button>
+      <Err>{error}</Err><div className="actions"><button className="primary">Актлах</button><button type="button" onClick={onClose}>Болих</button></div>
     </form>
   )
 }
@@ -68,11 +68,13 @@ function Purchases() {
   const need = purchaseSuggestions(s, today, addDays(today, 7))
   const edit = allow('stock', 'edit')
   const list = [...s.purchases].reverse()
+  const openList = list.filter((p) => p.status !== 'paid' && p.status !== 'cancelled'), closed = list.filter((p) => !openList.includes(p))
+  const [old, setOld] = useState(false)
   return (
     <>
       <p className="muted">Баталдаг, хүлээж авдаг, төлдөг хүн тус тусдаа байна.</p>
       {edit && !draft && <section><h2>Захиалах санал <small className="inline">дараагийн 7 хоногийн батлагдсан цэс + доод үлдэгдэл</small></h2>
-        {need.length === 0 && <p className="muted">Одоогоор дутагдах бараа алга.</p>}
+        {need.length === 0 && <Empty>Одоогоор дутагдах бараа алга.</Empty>}
         {s.suppliers.map((sup) => {
           const lines = need.filter((x) => x.ingredient.supplierId === sup.id)
           return lines.length > 0 && <div className="panel" key={sup.id}><div className="head"><h2>{sup.name}</h2>
@@ -81,9 +83,11 @@ function Purchases() {
         })}
         <p><button onClick={() => setDraft({ supplierId: '', lines: [{ ingredientId: '', qty: '', price: '' }] })}>+ Хоосон захиалга</button></p></section>}
       {draft && <PurchaseForm initial={draft} onClose={() => setDraft(null)} />}
-      <h2>Захиалгууд</h2>
-      {list.length === 0 && <p className="muted">Захиалга алга.</p>}
-      {list.map((p) => <Purchase key={p.id} p={p} />)}
+      <h2>Нээлттэй захиалга <small className="inline">{openList.length}</small></h2>
+      {openList.length === 0 && <Empty>Нээлттэй захиалга алга.</Empty>}
+      {openList.map((p) => <Purchase key={p.id} p={p} />)}
+      {closed.length > 0 && <p><button onClick={() => setOld(!old)}>{old ? 'Дууссаныг нуух' : `Төлсөн, цуцалсан захиалга (${closed.length})`}</button></p>}
+      {old && closed.map((p) => <Purchase key={p.id} p={p} />)}
     </>
   )
 }
@@ -196,16 +200,12 @@ function Count() {
 
 function Moves() {
   const { s } = useStore()
-  const [limit, setLimit] = useState(60)
   const list = [...s.moves].reverse()
   return (
-    <>
-      <Table head={['Бараа', 'Хэмжээ', 'Төрөл', 'Дүн', 'Огноо', 'Хэн']} rows={list.slice(0, limit).map((m) => ({
+      <Table limit={50} head={['Бараа', 'Хэмжээ', 'Төрөл', 'Дүн', 'Огноо', 'Хэн']} rows={list.map((m) => ({
         key: m.id, cells: [<>{ingredientName(s, m.ingredientId)}{m.reason && <small>{m.reason}</small>}</>, <b>{m.qty > 0 ? '+' : '−'}{quantity(Math.abs(m.qty), s.ingredients.find((i) => i.id === m.ingredientId)!.unit)}</b>,
           moveTypes[m.type], money(Math.abs(moveCost(s, m))), m.day, personName(s, m.by)],
       }))} />
-      {list.length > limit && <p><button onClick={() => setLimit(limit + 100)}>Цааш үзэх ({list.length - limit})</button></p>}
-    </>
   )
 }
 
@@ -214,8 +214,8 @@ function Suppliers() {
   const [edit, setEdit] = useState<Supplier | 'new' | null>(null)
   return (
     <>
-      {allow('stock', 'edit') && !edit && <p><button className="primary" onClick={() => setEdit('new')}>+ Нийлүүлэгч</button></p>}
-      {edit && <SupplierForm key={edit === 'new' ? 'new' : edit.id} x={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}
+      {allow('stock', 'edit') && <p><button className="primary" onClick={() => setEdit('new')}>+ Нийлүүлэгч</button></p>}
+      {edit && <Modal title={edit === 'new' ? 'Шинэ нийлүүлэгч' : edit.name} onClose={() => setEdit(null)}><SupplierForm x={edit === 'new' ? null : edit} onClose={() => setEdit(null)} /></Modal>}
       <Table head={['Нэр', 'Утас', 'Бараа', 'Захиалга', '']} rows={s.suppliers.map((x) => ({ key: x.id, cells: [x.name, x.phone || '–', s.ingredients.filter((i) => i.supplierId === x.id).length, s.purchases.filter((p) => p.supplierId === x.id).length,
         allow('stock', 'edit') ? <button onClick={() => setEdit(x)} aria-label={`${x.name} засах`}>Засах</button> : null] }))} />
       <p className="muted">Хугацаа, тоо, чанарын үнэлгээ «Тайлан» хэсэгт бий.</p>
@@ -226,7 +226,7 @@ function SupplierForm({ x, onClose }: { x: Supplier | null; onClose: () => void 
   const { error, act } = useRun()
   const [name, setName] = useState(x?.name ?? '')
   const [phone, setPhone] = useState(x?.phone ?? '')
-  return <form className="panel" onSubmit={(e) => { e.preventDefault(); act(saveSupplier(x?.id ?? null, { name, phone }), onClose) }}>
+  return <form onSubmit={(e) => { e.preventDefault(); act(saveSupplier(x?.id ?? null, { name, phone }), onClose) }}>
     <div className="fields"><Field label="Нэр"><input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></Field><Field label="Утас"><input value={phone} maxLength={30} onChange={(e) => setPhone(e.target.value)} /></Field></div>
     <Err>{error}</Err><div className="actions"><button className="primary">Хадгалах</button><button type="button" onClick={onClose}>Болих</button></div></form>
 }
