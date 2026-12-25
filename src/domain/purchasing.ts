@@ -1,10 +1,11 @@
 import { log, require } from './access'
-import { isDay, type Day } from './dates'
+import { addDays, isDay, type Day } from './dates'
 import { fail, need, nonNegative, positive } from './errors'
 import { cleanName } from './names'
 import { withPrice } from './recipes'
-import { issuedFor, receiptMove, stockLine, usableQty } from './stock'
-import type { AppState, Command, PurchaseOrder, Supplier } from './types'
+import { kitchenNeed } from './kitchen'
+import { receiptMove, stockLine, usableQty } from './stock'
+import type { AppState, Command, Ctx, Ingredient, PurchaseOrder, Supplier } from './types'
 
 export const purchaseTotal = (s: AppState, p: PurchaseOrder, received = false) => p.lines.reduce((n, l) => {
   const unit = s.ingredients.find((i) => i.id === l.ingredientId)?.unit
@@ -21,6 +22,11 @@ export const saveSupplier = (id: string | null, f: Omit<Supplier, 'id'>): Comman
 }
 
 export interface PurchaseInput { supplierId: string; dueDay: Day; lines: { ingredientId: string; qty: number; price: number }[] }
+const blank = (s: AppState, c: Ctx, f: PurchaseInput, auto: boolean): PurchaseOrder => ({
+  id: c.id(), no: `PO-${String(s.purchases.length + 1).padStart(4, '0')}`, supplierId: f.supplierId, dueDay: f.dueDay,
+  lines: f.lines.map((l) => ({ ...l, received: null })), status: 'draft', createdBy: c.userId, approvedBy: null, receivedBy: null,
+  receivedDay: null, qualityOk: null, note: null, paidBy: null, auto,
+})
 export const createPurchase = (f: PurchaseInput): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
   need(s.suppliers.find((x) => x.id === f.supplierId), 'Нийлүүлэгч сонгоно уу')
@@ -28,17 +34,15 @@ export const createPurchase = (f: PurchaseInput): Command => (s, c) => {
   if (!f.lines.length) fail('Дор хаяж нэг бараа нэмнэ үү')
   if (new Set(f.lines.map((l) => l.ingredientId)).size !== f.lines.length) fail('Нэг бараа хоёр удаа орсон байна')
   for (const l of f.lines) { need(s.ingredients.find((i) => i.id === l.ingredientId), 'Бараа сонгоно уу'); positive(l.qty, 'Хэмжээ'); positive(l.price, 'Үнэ') }
-  const p: PurchaseOrder = {
-    id: c.id(), no: `PO-${String(s.purchases.length + 1).padStart(4, '0')}`, supplierId: f.supplierId, dueDay: f.dueDay,
-    lines: f.lines.map((l) => ({ ...l, received: null })), status: 'draft', createdBy: c.userId, approvedBy: null, receivedBy: null,
-    receivedDay: null, qualityOk: null, note: null, paidBy: null,
-  }
+  const p = blank(s, c, f, false)
   return log({ ...s, purchases: [...s.purchases, p] }, c, `Захиалга ${p.no}: үүсгэв`)
 }
-export const approvePurchase = (id: string): Command => (s, c) => {
+/** `total`: батлагчийн харсан дүн. Автомат захиалга хооронд нь нэмэгдсэн бол батлахгүй. */
+export const approvePurchase = (id: string, total: number): Command => (s, c) => {
   require(s, c, 'stock', 'approve')
   const p = find(s, id)
   if (p.status !== 'draft') fail('Энэ захиалга батлагдсан эсвэл хаагдсан')
+  if (Math.abs(purchaseTotal(s, p) - total) > 1) fail('Захиалга дөнгөж сая өөрчлөгдсөн. Дүнг дахин шалгаад батална уу')
   return log(put(s, { ...p, status: 'approved', approvedBy: c.userId }), c, `Захиалга ${p.no}: батлав`)
 }
 export const cancelPurchase = (id: string): Command => (s, c) => {
@@ -80,21 +84,49 @@ export const payPurchase = (id: string): Command => (s, c) => {
   return log(put(s, { ...p, status: 'paid', paidBy: c.userId }), c, `Захиалга ${p.no}: төлсөн гэж тэмдэглэв`)
 }
 
-/** Захиалах санал = хараахан олгоогүй даалгаврын хэрэгцээ + доод үлдэгдэл − ашиглаж болох үлдэгдэл − замд байгаа */
+/** Захиалсан боловч ирээгүй */
+function incoming(s: AppState) {
+  const out = new Map<string, number>()
+  for (const p of s.purchases) if (p.status === 'draft' || p.status === 'approved') for (const l of p.lines) out.set(l.ingredientId, (out.get(l.ingredientId) ?? 0) + l.qty)
+  return out
+}
+const roundUp = (i: Ingredient, qty: number) => { const step = i.unit === 'ш' ? 10 : 1000; return Math.ceil(qty / step - 1e-9) * step }
+
+/** Захиалах санал = батлагдсан цэсэнд гал тогоонд дутах хэмжээ + доод (дээд байвал дээд) үлдэгдэл − ашиглаж болох үлдэгдэл − ирэх захиалга */
 export function purchaseSuggestions(s: AppState, today: Day, until: Day) {
-  const required = new Map<string, number>()
-  for (const o of s.orders) {
-    if (o.day < today || o.day > until || o.status === 'done' || o.status === 'cancelled') continue
-    const issued = issuedFor(s, o.id)
-    for (const n of o.norm) required.set(n.ingredientId, (required.get(n.ingredientId) ?? 0) + Math.max(0, n.gross * o.portions - (issued.get(n.ingredientId) ?? 0)))
-  }
-  const coming = new Map<string, number>()
-  for (const p of s.purchases) if (p.status === 'draft' || p.status === 'approved') for (const l of p.lines) coming.set(l.ingredientId, (coming.get(l.ingredientId) ?? 0) + l.qty)
+  const required = new Map(kitchenNeed(s, today, until).map((x) => [x.ingredient.id, Math.max(0, x.required - x.have - x.coming)]))
+  const coming = incoming(s)
   return s.ingredients.flatMap((ingredient) => {
     const req = required.get(ingredient.id) ?? 0
     const have = usableQty(stockLine(s, ingredient.id), today) + (coming.get(ingredient.id) ?? 0)
-    const short = req + ingredient.minStock - have
-    const step = ingredient.unit === 'ш' ? 10 : 1000
-    return short > 1e-6 ? [{ ingredient, required: req, have, qty: Math.ceil(short / step) * step }] : []
+    if (req + ingredient.minStock - have <= 1e-6) return []
+    return [{ ingredient, required: req, have, qty: roundUp(ingredient, req + Math.max(ingredient.minStock, ingredient.maxStock) - have) }]
   })
 }
+
+/** Автомат захиалга: доод үлдэгдлээс буусан барааг дээд хүртэл. Нэг нийлүүлэгчийнх нэг ноорогт нэмэгдэнэ. Батлахыг хүн шийднэ. */
+export function autoOrder(s: AppState, c: Ctx): AppState {
+  const coming = incoming(s)
+  const lines = new Map<string, PurchaseInput['lines']>()
+  for (const i of s.ingredients) {
+    if (!i.maxStock || !i.supplierId) continue
+    const have = usableQty(stockLine(s, i.id), c.today) + (coming.get(i.id) ?? 0)
+    if (have >= i.minStock) continue
+    lines.set(i.supplierId, [...(lines.get(i.supplierId) ?? []), { ingredientId: i.id, qty: roundUp(i, i.maxStock - have), price: i.pricePerBase }])
+  }
+  let next = s
+  for (const [supplierId, add] of lines) {
+    const old = next.purchases.find((p) => p.auto && p.status === 'draft' && p.supplierId === supplierId)
+    if (old) {
+      const merged = old.lines.map((l) => ({ ...l, qty: l.qty + (add.find((x) => x.ingredientId === l.ingredientId)?.qty ?? 0) }))
+      const fresh = add.filter((x) => !old.lines.some((l) => l.ingredientId === x.ingredientId)).map((l) => ({ ...l, received: null }))
+      next = log(put(next, { ...old, lines: [...merged, ...fresh] }), c, `Захиалга ${old.no}: автоматаар ${add.length} бараа нэмэв`)
+    } else {
+      const p = blank(next, c, { supplierId, dueDay: addDays(c.today, 1), lines: add }, true)
+      next = log({ ...next, purchases: [...next.purchases, p] }, c, `Захиалга ${p.no}: автоматаар үүсэв, ${add.length} бараа`)
+    }
+  }
+  return next
+}
+/** Үлдэгдэл бууж болох командын дараа автомат захиалгыг шалгана */
+export const thenOrder = <A extends unknown[]>(make: (...a: A) => Command) => (...a: A): Command => (s, c) => autoOrder(make(...a)(s, c), c)

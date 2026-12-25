@@ -22,7 +22,8 @@ export const defaultAccess: Record<string, Access[]> = {
   'head-chef': row('-aeee-vv-v'),
   'shift-lead': row('-v-ve-e--v'),
   cook: row('-v-ve-e--v'),
-  storekeeper: row('--vvveev-e'),
+  // Нярав жор, цэс, хоолны нэр харахгүй: гал тогоонд өгөх барааны нийт хэмжээ л хэрэгтэй
+  storekeeper: row('-----ee--e'),
   'hygiene-officer': row('vv-v--av-v'),
   accountant: row('--vv-v-vav'),
 }

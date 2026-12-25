@@ -3,7 +3,6 @@ import { baseSize } from './costing'
 import type { Day } from './dates'
 import { isDay } from './dates'
 import { fail, need, nonNegative, positive } from './errors'
-import { findOrder } from './production'
 import type { AppState, Command, Ctx, StockMove } from './types'
 
 export interface Lot { qty: number; expiry: Day | null }
@@ -47,13 +46,13 @@ export const usableQty = (line: StockLine, day: Day) => line.lots.reduce((n, l) 
 export const moveCost = (s: AppState, m: Pick<StockMove, 'ingredientId' | 'qty' | 'unitCost'>) =>
   (m.qty / baseSize(need(s.ingredients.find((i) => i.id === m.ingredientId), 'Орц олдсонгүй').unit)) * m.unitCost
 
-type Draft = Pick<StockMove, 'type' | 'ingredientId' | 'qty' | 'unitCost'> & Partial<Pick<StockMove, 'expiry' | 'orderId' | 'purchaseId' | 'reason'>>
+type Draft = Pick<StockMove, 'type' | 'ingredientId' | 'qty' | 'unitCost'> & Partial<Pick<StockMove, 'expiry' | 'slipId' | 'purchaseId' | 'reason'>>
 export const move = (c: Ctx, m: Draft): StockMove =>
-  ({ expiry: null, orderId: null, purchaseId: null, reason: null, ...m, id: c.id(), at: c.now, day: c.today, by: c.userId })
+  ({ expiry: null, orderId: null, slipId: null, purchaseId: null, reason: null, ...m, id: c.id(), at: c.now, day: c.today, by: c.userId })
 const nameOf = (s: AppState, id: string) => need(s.ingredients.find((i) => i.id === id), 'Орц олдсонгүй').name
 
 export interface QtyLine { ingredientId: string; qty: number }
-const cleanLines = (lines: readonly QtyLine[]) => {
+export const cleanLines = (lines: readonly QtyLine[]) => {
   for (const l of lines) nonNegative(l.qty, 'Хэмжээ')
   if (new Set(lines.map((l) => l.ingredientId)).size !== lines.length) fail('Нэг орц хоёр удаа орсон байна')
   const used = lines.filter((l) => l.qty > 0)
@@ -61,33 +60,17 @@ const cleanLines = (lines: readonly QtyLine[]) => {
   return used
 }
 
-/** Даалгаварт орц олгоно. Үлдэгдлээс их, хугацаа дууссаныг олгохгүй. */
-export const issueToOrder = (orderId: string, lines: readonly QtyLine[]): Command => (s, c) => {
+/** Доод, дээд үлдэгдэл. Дээд 0 бол автомат захиалгагүй. */
+export const setStockLevels = (ingredientId: string, f: { min: number; max: number; supplierId: string | null }): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
-  const o = findOrder(s, orderId)
-  if (o.status === 'done' || o.status === 'cancelled') fail('Дууссан, цуцалсан даалгаварт орц олгохгүй')
-  const moves = cleanLines(lines).map((l) => {
-    const line = stockLine(s, l.ingredientId)
-    if (l.qty > usableQty(line, c.today) + EPS) fail(`«${nameOf(s, l.ingredientId)}» хүрэлцэхгүй байна`)
-    return move(c, { type: 'issue', ingredientId: l.ingredientId, qty: -l.qty, unitCost: line.avgCost, orderId })
-  })
-  return log({ ...s, moves: [...s.moves, ...moves] }, c, `Олголт: ${o.day} ${o.meal}, ${moves.length} орц`)
-}
-export const issuedFor = (s: AppState, orderId: string) => {
-  const out = new Map<string, number>()
-  for (const m of s.moves) if (m.orderId === orderId) out.set(m.ingredientId, (out.get(m.ingredientId) ?? 0) - m.qty)
-  return out
-}
-/** Хэрэглээгүй орцыг буцаана. Олгосноос их байж болохгүй. */
-export const returnFromOrder = (orderId: string, lines: readonly QtyLine[]): Command => (s, c) => {
-  require(s, c, 'stock', 'edit')
-  const issued = issuedFor(s, orderId)
-  const moves = cleanLines(lines).map((l) => {
-    if (l.qty > (issued.get(l.ingredientId) ?? 0) + EPS) fail(`«${nameOf(s, l.ingredientId)}»: олгосноос их буцаахгүй`)
-    const from = [...s.moves].reverse().find((m) => m.orderId === orderId && m.ingredientId === l.ingredientId && m.type === 'issue')!
-    return move(c, { type: 'return', ingredientId: l.ingredientId, qty: l.qty, unitCost: from.unitCost, orderId })
-  })
-  return log({ ...s, moves: [...s.moves, ...moves] }, c, `Буцаалт: ${findOrder(s, orderId).day}, ${moves.length} орц`)
+  const i = need(s.ingredients.find((x) => x.id === ingredientId), 'Бараа олдсонгүй')
+  nonNegative(f.min, 'Доод үлдэгдэл'); nonNegative(f.max, 'Дээд үлдэгдэл')
+  if (f.max > 0 && f.max <= f.min) fail('Дээд үлдэгдэл доодоосоо их байна')
+  if (f.max > 0 && f.min === 0) fail('Автомат захиалгад доод үлдэгдэл хэрэгтэй')
+  if (f.supplierId && !s.suppliers.some((x) => x.id === f.supplierId)) fail('Нийлүүлэгч олдсонгүй')
+  if (f.max > 0 && !f.supplierId) fail('Автомат захиалгад нийлүүлэгч сонгоно уу')
+  const next = { ...i, minStock: f.min, maxStock: f.max, supplierId: f.supplierId }
+  return log({ ...s, ingredients: s.ingredients.map((x) => (x === i ? next : x)) }, c, `«${i.name}»: доод ${f.min}, дээд ${f.max || '–'} ${i.unit}`)
 }
 export const writeOff = (ingredientId: string, qty: number, reason: string): Command => (s, c) => {
   require(s, c, 'stock', 'edit')

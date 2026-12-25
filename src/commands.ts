@@ -5,6 +5,7 @@ import { isDay } from './domain/dates'
 import { fail } from './domain/errors'
 import * as facility from './domain/facility'
 import * as hygiene from './domain/hygiene'
+import * as kitchen from './domain/kitchen'
 import * as menu from './domain/menu'
 import * as production from './domain/production'
 import * as purchasing from './domain/purchasing'
@@ -13,7 +14,7 @@ import * as selfcheck from './domain/selfcheck'
 import * as staffing from './domain/staffing'
 import * as stock from './domain/stock'
 import { terminationReasons, type TerminationReason } from './domain/termination'
-import { meals, serveKinds, shiftKinds, supplyGroups, type Answer, type Command, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
+import { meals, serveKinds, shiftKinds, supplyGroups, type KitchenCount, type Answer, type Command, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
 
 type Check<T> = (v: unknown) => T
 const bad = (): never => fail('Илгээсэн мэдээллийн хэлбэр буруу байна')
@@ -61,7 +62,7 @@ const table = {
   })),
   approveRecipe: cmd(recipes.approveRecipe, id),
   saveIngredient: cmd(recipes.saveIngredient, maybe(id), obj({
-    name: text(), group: text(), unit: one<Unit>('г', 'мл', 'ш'), yieldRate: num, pricePerBase: num, minStock: num, allergens: list(text(50), 30), supplierId: maybe(id),
+    name: text(), group: text(), unit: one<Unit>('г', 'мл', 'ш'), yieldRate: num, pricePerBase: num, allergens: list(text(50), 30), supplierId: maybe(id),
   })),
   saveMenuItem: cmd(menu.saveMenuItem, day, obj({ id, day, meal: one<Meal>(...meals), recipeId: id, portions: num })),
   removeMenuItem: cmd(menu.removeMenuItem, day, id),
@@ -71,15 +72,22 @@ const table = {
   assignOrder: cmd(production.assignOrder, id, maybe(id)),
   startOrder: cmd(production.startOrder, id),
   finishOrder: cmd(production.finishOrder, id, obj({ made: num, served: num, wasteReason: text(), serveTemp: num, tempAction: text(500) })),
-  issueToOrder: cmd(stock.issueToOrder, id, lines),
-  returnFromOrder: cmd(stock.returnFromOrder, id, lines),
-  writeOff: cmd(stock.writeOff, id, num, text()),
-  recordCount: cmd(stock.recordCount, lines),
+  // Үлдэгдэл бууж болох команд бүр автомат захиалгыг шалгана
+  setStockLevels: cmd(purchasing.thenOrder(stock.setStockLevels), id, obj({ min: num, max: num, supplierId: maybe(id) })),
+  sendToKitchen: cmd(purchasing.thenOrder(kitchen.sendToKitchen), lines),
+  writeOff: cmd(purchasing.thenOrder(stock.writeOff), id, num, text()),
+  recordCount: cmd(purchasing.thenOrder(stock.recordCount), lines),
+  cancelSlip: cmd(kitchen.cancelSlip, id),
+  returnToStock: cmd(kitchen.returnToStock, lines),
+  acceptSlip: cmd(kitchen.acceptSlip, id, maybe(lines), text(300)),
+  kitchenWriteOff: cmd(kitchen.kitchenWriteOff, id, num, text()),
+  countKitchen: cmd(kitchen.countKitchen, one<KitchenCount['kind']>('day', 'shift'), lines),
+  acceptHandover: cmd(kitchen.acceptHandover, id),
   saveSupplier: cmd(purchasing.saveSupplier, maybe(id), obj({ name: text(), phone: text(50) })),
   createPurchase: cmd(purchasing.createPurchase, obj({ supplierId: id, dueDay: day, lines: list(obj({ ingredientId: id, qty: num, price: num })) })),
-  approvePurchase: cmd(purchasing.approvePurchase, id),
+  approvePurchase: cmd(purchasing.approvePurchase, id, num),
   cancelPurchase: cmd(purchasing.cancelPurchase, id),
-  receivePurchase: cmd(purchasing.receivePurchase, id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day) })), qualityOk: bool, note: text(500) })),
+  receivePurchase: cmd(purchasing.thenOrder(purchasing.receivePurchase), id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day) })), qualityOk: bool, note: text(500) })),
   payPurchase: cmd(purchasing.payPurchase, id),
   logTemp: cmd(hygiene.logTemp, id, num, text(500)),
   takeSample: cmd(hygiene.takeSample, id, num),
@@ -115,7 +123,8 @@ export function parseCall(name: unknown, args: unknown): Command {
 
 export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
-  saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, issueToOrder, returnFromOrder, writeOff, recordCount,
+  saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, setStockLevels, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
+  kitchenWriteOff, countKitchen, acceptHandover, writeOff, recordCount,
   saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, logTemp, takeSample, discardSample, completeDuty, saveDoc,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,
 } = commands

@@ -1,7 +1,7 @@
 import { log, require } from './access'
 import { costRecipe } from './costing'
 import { isDay } from './dates'
-import { fail, need, nonNegative, positive } from './errors'
+import { fail, need, positive } from './errors'
 import { cleanName, normalizeName } from './names'
 import type { AppState, Command, Ingredient, Recipe, RecipeFields, Settings } from './types'
 
@@ -59,7 +59,7 @@ export const approveRecipe = (id: string): Command => (s, c) => {
   return log({ ...s, recipes }, c, `Карт ${id} «${draft.name}»: ${draft.version}-р хувилбарыг батлав`)
 }
 
-export type IngredientInput = Pick<Ingredient, 'name' | 'group' | 'unit' | 'yieldRate' | 'pricePerBase' | 'minStock' | 'allergens' | 'supplierId'>
+export type IngredientInput = Pick<Ingredient, 'name' | 'group' | 'unit' | 'yieldRate' | 'pricePerBase' | 'allergens' | 'supplierId'>
 export const withPrice = (i: Ingredient, day: string, price: number): Ingredient => {
   if (!isDay(day)) fail('Огноо буруу байна')
   return i.pricePerBase === price ? i : { ...i, pricePerBase: price, prices: [...i.prices.filter((p) => p.day !== day), { day, price }] }
@@ -71,12 +71,11 @@ export const saveIngredient = (id: string | null, f: IngredientInput): Command =
   if (!f.group.trim()) fail('Бүлэг оруулна уу')
   if (!(f.yieldRate > 0 && f.yieldRate <= 1)) fail('Цэвэр гарц 1–100% байна')
   positive(f.pricePerBase, 'Үнэ')
-  nonNegative(f.minStock, 'Доод үлдэгдэл')
   const old = id ? need(s.ingredients.find((i) => i.id === id), 'Орц олдсонгүй') : null
   if (old && old.unit !== f.unit) fail('Нэгжийг солихгүй: хуучин бүртгэл буруу болно')
   const next = old
     ? withPrice({ ...old, ...f, name, pricePerBase: old.pricePerBase }, c.today, f.pricePerBase)
-    : { ...f, name, id: c.id(), prices: [{ day: c.today, price: f.pricePerBase }] }
+    : { ...f, name, id: c.id(), minStock: 0, maxStock: 0, prices: [{ day: c.today, price: f.pricePerBase }] }
   const ingredients = old ? s.ingredients.map((i) => (i === old ? next : i)) : [...s.ingredients, next]
   return log({ ...s, ingredients }, c, `Орц «${name}»: гарц ${Math.round(f.yieldRate * 100)}%, үнэ ${f.pricePerBase} ₮`)
 }

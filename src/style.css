@@ -239,6 +239,7 @@ summary { cursor: pointer; }
 @media (max-width: 600px) {
   .only-phone + .chips { display: none; }
   .quick { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .quick:has(> :nth-child(4)) { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
   .quick a { flex-direction: column; justify-content: center; gap: 4px; padding: 10px 6px; font-size: 14px; line-height: 1.25; text-align: center; }
   h1 { font-size: 24px; }
   .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -285,3 +286,7 @@ summary { cursor: pointer; }
 .saving, .toast span { position: fixed; bottom: calc(76px + env(safe-area-inset-bottom)); left: 50%; translate: -50%; z-index: 10; padding: 8px 16px; border-radius: 6px; background: var(--ink); color: var(--card); }
 .toast { pointer-events: none; }
 .toast span { background: var(--good); }
+
+.incoming { border-color: var(--accent); }
+.goods { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px; }
+.goods li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--rule); }

@@ -23,7 +23,7 @@ export const tables: Record<string, Spec> = {
   },
   shifts: field('shifts'), suppliers: field('suppliers'), ingredients: field('ingredients'), recipes: field('recipes', 'id', 'version'),
   menu_plans: field('menus', 'weekStart'), production_orders: field('orders'), purchase_orders: field('purchases'), stock_moves: field('moves'),
-  stock_counts: field('counts'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
+  stock_counts: field('counts'), kitchen_slips: field('kitchenSlips'), kitchen_moves: field('kitchenMoves'), kitchen_counts: field('kitchenCounts'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
   duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'),
   equipment: field('equipment'), maintenance: field('maintenance'), supplies: field('supplies'), supply_moves: field('supplyMoves'),
   // Түлхүүргүй: зөвхөн ард нь нэмнэ
@@ -61,10 +61,20 @@ export function applyChanges(s: AppState, c: Changes): AppState {
   return next
 }
 
-/** Эрхгүй мэдээллийг серверээс огт гаргахгүй: хувийн мэдээлэл ба үнэ */
+/** Хоолны нэр харах эрх. Няравт байхгүй: зөвхөн барааны хэмжээ. */
+export const seesDishes = (s: AppState, userId: string) => (['production', 'menu', 'recipes'] as const).some((m) => can(s, userId, m, 'view'))
+/** Эрхгүй мэдээллийг серверээс огт гаргахгүй: хувийн мэдээлэл, үнэ, жор */
 export function redactor(s: AppState, userId: string) {
-  const staff = can(s, userId, 'staff', 'view'), prices = can(s, userId, 'norms', 'view') || can(s, userId, 'reports', 'view')
-  return (name: string, row: Row): Row | null => {
+  const staff = can(s, userId, 'staff', 'view'), prices = can(s, userId, 'norms', 'view') || can(s, userId, 'reports', 'view') || can(s, userId, 'stock', 'edit')
+  const dishes = seesDishes(s, userId), method = can(s, userId, 'recipes', 'view'), items = method || can(s, userId, 'norms', 'view')
+  return (name: string, full: Row): Row | null => {
+    let row = full
+    if (!dishes) {
+      if (name === 'menu_plans' || name === 'recipes') return null
+      // Аль хоол, хэдэн порц гэдгийг нууж, орцын нийт хэмжээг л үлдээнэ
+      if (name === 'production_orders') row = { ...row, menuItemId: '', recipeId: '', version: 0, portions: 1, normCost: 0, made: null, served: null, wasteReason: null, norm: (row.norm as Row[]).map((n) => ({ ...n, gross: (n.gross as number) * (row.portions as number) })) }
+      if (name === 'kitchen_moves') row = { ...row, orderId: null }
+    } else if (name === 'recipes' && !method) row = { ...row, method: '', items: items ? row.items : [] }
     if (!staff) {
       if (name === 'audit_log' || (name === 'employee_certs' && row.employeeId !== userId)) return null
       if (name === 'employees' && row.id !== userId) return { ...row, phone: null, extraPhones: [], email: null, terminationReason: null, terminationNote: null }
@@ -76,6 +86,8 @@ export function redactor(s: AppState, userId: string) {
       if (name === 'maintenance') return { ...row, cost: null }
       if (name === 'supplies') return { ...row, price: 0 }
       if (name === 'supply_moves') return { ...row, unitCost: 0 }
+      if (name === 'kitchen_moves') return { ...row, unitCost: 0 }
+      if (name === 'kitchen_slips') return { ...row, lines: (row.lines as Row[]).map((l) => ({ ...l, unitCost: 0 })) }
       if (name === 'stock_moves') return { ...row, unitCost: 0 }
       if (name === 'purchase_orders') return { ...row, lines: (row.lines as Row[]).map((l) => ({ ...l, price: 0 })) }
     }

@@ -1,5 +1,6 @@
 import { can, log, require } from './access'
 import { fail, need, nonNegative } from './errors'
+import { useNorm } from './kitchen'
 import type { AppState, Command, Ctx, ProductionOrder, ServeKind } from './types'
 
 /** Олгох хэм. Эх: MNS 4946:2019, 11.4; А/406, 8.3, 8.4. Зөрсөн газар хатууг нь авав. */
@@ -41,7 +42,8 @@ export const startOrder = (id: string): Command => (s, c) => {
   if (o.status !== 'planned') fail('Даалгавар аль хэдийн эхэлсэн эсвэл дууссан')
   if (!o.assigneeId) fail('Эхлээд хариуцагч онооно уу')
   if (o.day > c.today) fail('Ирээдүйн даалгаврыг эхлүүлэхгүй')
-  return log(putOrder(s, { ...o, status: 'started' }), c, `Даалгавар ${label(s, o)}: эхлэв`)
+  // Хоол эхлэхэд орц нормоор гал тогооноос хасагдана
+  return log(putOrder({ ...s, kitchenMoves: [...s.kitchenMoves, ...useNorm(s, c, o, o.portions)] }, { ...o, status: 'started' }), c, `Даалгавар ${label(s, o)}: эхлэв`)
 }
 export interface FinishInput { made: number; served: number; wasteReason: string; serveTemp: number; tempAction: string }
 /** Хийсэн − гарсан = хаясан. Халуун хоолны үлдэгдлийг хонуулахгүй (А/406, 8.8). */
@@ -61,5 +63,6 @@ export const finishOrder = (id: string, f: FinishInput): Command => (s, c) => {
     ...o, status: 'done', made: f.made, served: f.served, wasteReason: waste ? f.wasteReason : null,
     serveTemp: f.serveTemp, tempAction: f.tempAction.trim() || null, doneBy: c.userId,
   }
-  return log(putOrder(s, next), c, `Даалгавар ${label(s, o)}: дуусав, хийсэн ${f.made}, гарсан ${f.served}`)
+  const fix = useNorm(s, c, o, f.made - o.portions)
+  return log(putOrder(fix.length ? { ...s, kitchenMoves: [...s.kitchenMoves, ...fix] } : s, next), c, `Даалгавар ${label(s, o)}: дуусав, хийсэн ${f.made}, гарсан ${f.served}`)
 }

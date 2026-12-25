@@ -42,9 +42,9 @@ export function ReportsPage() {
     if (n === 2) {
       const r = normVsActual(s, a, b)
       return <>
-        {r.provisional && <p className="note">Урьдчилсан: {r.missingIssue > 0 ? `${r.missingIssue} даалгаврын орц олголт бүртгэгдээгүй.` : 'хугацааны төгсгөлд тооллого хийгээгүй.'}</p>}
+        {r.provisional && <p className="note">Урьдчилсан: хугацааны төгсгөлд гал тогооны тооллого хийгээгүй.</p>}
         <Table head={['Орц', 'Зөрүү', 'Зөрүү ₮', 'Нормоор', 'Бодит']} rows={r.lines.map((l) => ({ key: l.ingredient.id, className: (l.percent ?? 0) > 5 ? 'hot' : '', cells: [l.ingredient.name, <b>{l.percent === null ? '–' : signed(l.percent, pct(Math.abs(l.percent)))}</b>, signed(l.diffCost, money(Math.abs(l.diffCost))), quantity(l.norm, l.ingredient.unit), quantity(l.actual, l.ingredient.unit)] }))} />
-        <p className="muted">Бодит = олгосон − буцаасан. ₮ зөрүүд үнийн өөрчлөлт бас орно.</p></>
+        <p className="muted">Бодит = норм ± гал тогооны тооллогын зөрүү. ₮ зөрүүд үнийн өөрчлөлт бас орно.</p></>
     }
     if (n === 3) {
       const r = dailyCost(s, a, b)

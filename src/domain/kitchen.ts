@@ -1,0 +1,151 @@
+// Гал тогооны өөрийн үлдэгдэл: нярав олгоно → гал тогоо хүлээж авна → хоол эхлэхэд нормоор хасагдана → өдрийн эцэст, ээлж солиход тоолно.
+import { log, require } from './access'
+import type { Day } from './dates'
+import { fail, need, nonNegative, positive } from './errors'
+import { cleanLines, move, stockLine, usableQty, type QtyLine } from './stock'
+import type { AppState, Command, Ctx, KitchenCount, KitchenMove, KitchenSlip, ProductionOrder } from './types'
+
+const EPS = 1e-6
+export interface KitchenLine { qty: number; avgCost: number }
+const cache = new WeakMap<readonly KitchenMove[], Map<string, KitchenLine>>()
+/** Үлдэгдэл = хөдөлгөөний нийлбэр. Хасах гарвал хүлээж авалт бүртгээгүй гэсэн үг; тооллого засна. */
+export function kitchenOf(moves: readonly KitchenMove[]): Map<string, KitchenLine> {
+  const hit = cache.get(moves)
+  if (hit) return hit
+  const out = new Map<string, KitchenLine>()
+  for (const m of moves) {
+    const line = out.get(m.ingredientId) ?? { qty: 0, avgCost: 0 }
+    if (m.type === 'receipt') {
+      const had = Math.max(0, line.qty)
+      line.avgCost = (had * line.avgCost + m.qty * m.unitCost) / (had + m.qty)
+    }
+    line.qty = Math.abs(line.qty + m.qty) < EPS ? 0 : line.qty + m.qty
+    out.set(m.ingredientId, line)
+  }
+  cache.set(moves, out)
+  return out
+}
+export const kitchenLine = (s: AppState, id: string): KitchenLine => kitchenOf(s.kitchenMoves).get(id) ?? { qty: 0, avgCost: 0 }
+const nameOf = (s: AppState, id: string) => need(s.ingredients.find((i) => i.id === id), 'Бараа олдсонгүй').name
+
+type Draft = Pick<KitchenMove, 'type' | 'ingredientId' | 'qty' | 'unitCost'> & Partial<Pick<KitchenMove, 'orderId' | 'reason'>>
+const kitchenMove = (c: Ctx, m: Draft): KitchenMove => ({ orderId: null, reason: null, ...m, id: c.id(), at: c.now, day: c.today, by: c.userId })
+const putSlip = (s: AppState, x: KitchenSlip): AppState => ({ ...s, kitchenSlips: s.kitchenSlips.map((y) => (y.id === x.id ? x : y)) })
+const openSlip = (s: AppState, id: string) => {
+  const x = need(s.kitchenSlips.find((y) => y.id === id), 'Олголт олдсонгүй')
+  if (x.status !== 'sent') fail('Энэ олголтыг аль хэдийн хүлээж авсан эсвэл цуцалсан')
+  return x
+}
+
+/** Орц бүрийн хэрэгцээ, гал тогоонд байгаа болон замд яваа хэмжээ. Хоолны нэр, жор хэрэггүй. */
+export function kitchenNeed(s: AppState, from: Day, until: Day) {
+  const required = new Map<string, number>()
+  for (const o of s.orders) if (o.status === 'planned' && o.day >= from && o.day <= until) {
+    for (const n of o.norm) required.set(n.ingredientId, (required.get(n.ingredientId) ?? 0) + n.gross * o.portions)
+  }
+  const coming = new Map<string, number>()
+  for (const x of s.kitchenSlips) if (x.status === 'sent') for (const l of x.lines) coming.set(l.ingredientId, (coming.get(l.ingredientId) ?? 0) + l.qty)
+  return s.ingredients.flatMap((ingredient) => {
+    const need = required.get(ingredient.id)
+    if (!need) return []
+    const have = Math.max(0, kitchenLine(s, ingredient.id).qty), way = coming.get(ingredient.id) ?? 0
+    const step = ingredient.unit === 'ш' ? 1 : 10
+    return [{ ingredient, required: need, have, coming: way, give: Math.max(0, Math.ceil((need - have - way) / step - EPS) * step) }]
+  })
+}
+
+/** Нярав олгоно. Агуулахаас тэр дор хасагдаж, гал тогоо хүлээж автал «замд» байна. */
+export const sendToKitchen = (lines: readonly QtyLine[]): Command => (s, c) => {
+  require(s, c, 'stock', 'edit')
+  const id = c.id()
+  const rows = cleanLines(lines).map((l) => {
+    const line = stockLine(s, l.ingredientId), usable = usableQty(line, c.today)
+    if (l.qty > usable + EPS) fail(`«${nameOf(s, l.ingredientId)}» хүрэлцэхгүй байна`)
+    // Буцаж ирвэл хугацаа нь алдагдахгүй: олгосон багцын хамгийн ойр огноо
+    const expiry = line.lots.reduce<Day | null>((m, x) => (x.expiry && x.expiry >= c.today && (!m || x.expiry < m) ? x.expiry : m), null)
+    return { ingredientId: l.ingredientId, qty: l.qty, unitCost: line.avgCost, expiry, received: null }
+  })
+  const slip: KitchenSlip = { id, at: c.now, day: c.today, lines: rows, status: 'sent', sentBy: c.userId, receivedBy: null, receivedAt: null, note: null }
+  const moves = rows.map((l) => move(c, { type: 'issue', ingredientId: l.ingredientId, qty: -l.qty, unitCost: l.unitCost, slipId: id }))
+  return log({ ...s, moves: [...s.moves, ...moves], kitchenSlips: [...s.kitchenSlips, slip] }, c, `Гал тогоонд олгов: ${rows.length} бараа`)
+}
+const back = (c: Ctx, x: KitchenSlip, qty: (l: KitchenSlip['lines'][number]) => number, reason: string) =>
+  x.lines.filter((l) => qty(l) > EPS).map((l) => move(c, { type: 'return', ingredientId: l.ingredientId, qty: qty(l), unitCost: l.unitCost, expiry: l.expiry, slipId: x.id, reason }))
+
+export const cancelSlip = (id: string): Command => (s, c) => {
+  require(s, c, 'stock', 'edit')
+  const x = openSlip(s, id)
+  return log(putSlip({ ...s, moves: [...s.moves, ...back(c, x, (l) => l.qty, 'Олголт цуцалсан')] }, { ...x, status: 'cancelled' }), c, `Гал тогооны олголт цуцлав: ${x.lines.length} бараа`)
+}
+/** `lines` null бол бүгдийг олгосон хэмжээгээр. Дутуу ирсэн зөрүү агуулахын дансанд буцна. */
+export const acceptSlip = (id: string, lines: readonly QtyLine[] | null, note: string): Command => (s, c) => {
+  require(s, c, 'production', 'edit')
+  const x = openSlip(s, id)
+  if (x.sentBy === c.userId) fail('Олгосон хүн өөрөө хүлээж авахгүй')
+  const rows = x.lines.map((l) => {
+    const received = lines ? need(lines.find((y) => y.ingredientId === l.ingredientId), 'Мөр дутуу байна').qty : l.qty
+    nonNegative(received, nameOf(s, l.ingredientId))
+    if (received > l.qty + EPS) fail(`«${nameOf(s, l.ingredientId)}»: олгосноос их байна. Няраваар нэмж олгуулна уу`)
+    return { ...l, received }
+  })
+  const short = rows.filter((l) => l.qty - l.received > EPS).length
+  if (short && !note.trim()) fail('Зөрүүтэй бол тайлбар бичнэ үү')
+  const got = rows.filter((l) => l.received > EPS).map((l) => kitchenMove(c, { type: 'receipt', ingredientId: l.ingredientId, qty: l.received, unitCost: l.unitCost }))
+  const next: KitchenSlip = { ...x, lines: rows, status: 'received', receivedBy: c.userId, receivedAt: c.now, note: note.trim() || null }
+  const missing = back(c, next, (l) => l.qty - l.received!, 'Гал тогоонд дутуу очсон')
+  return log(putSlip({ ...s, moves: missing.length ? [...s.moves, ...missing] : s.moves, kitchenMoves: got.length ? [...s.kitchenMoves, ...got] : s.kitchenMoves }, next), c,
+    `Гал тогоо хүлээн авав: ${rows.length} бараа${short ? `, ${short} дутуу` : ''}`)
+}
+
+/** Хоолны нормоор хасах (`portions` эерэг) эсвэл буцааж нэмэх (сөрөг) хөдөлгөөн */
+export const useNorm = (s: AppState, c: Ctx, o: ProductionOrder, portions: number): KitchenMove[] =>
+  portions === 0 ? [] : o.norm.map((n) => kitchenMove(c, { type: 'use', ingredientId: n.ingredientId, qty: -n.gross * portions, unitCost: kitchenLine(s, n.ingredientId).avgCost || n.price, orderId: o.id }))
+
+export const kitchenWriteOff = (ingredientId: string, qty: number, reason: string): Command => (s, c) => {
+  require(s, c, 'production', 'edit')
+  positive(qty, 'Хэмжээ')
+  if (!reason.trim()) fail('Шалтгаан бичнэ үү')
+  const line = kitchenLine(s, ingredientId)
+  if (qty > line.qty + EPS) fail('Гал тогооны үлдэгдлээс их байна')
+  const m = kitchenMove(c, { type: 'waste', ingredientId, qty: -qty, unitCost: line.avgCost, reason: reason.trim() })
+  return log({ ...s, kitchenMoves: [...s.kitchenMoves, m] }, c, `Гал тогооны акт: «${nameOf(s, ingredientId)}», ${reason.trim()}`)
+}
+/** Илүүдсэнийг нярав агуулахад буцааж авна */
+export const returnToStock = (lines: readonly QtyLine[]): Command => (s, c) => {
+  require(s, c, 'stock', 'edit')
+  const rows = cleanLines(lines)
+  for (const l of rows) if (l.qty > kitchenLine(s, l.ingredientId).qty + EPS) fail(`«${nameOf(s, l.ingredientId)}»: гал тогоонд байгаагаас их байна`)
+  const last = (id: string) => [...s.kitchenSlips].reverse().flatMap((x) => (x.status === 'received' ? x.lines : [])).find((l) => l.ingredientId === id)?.expiry ?? null
+  const cost = (id: string) => kitchenLine(s, id).avgCost
+  return log({
+    ...s, kitchenMoves: [...s.kitchenMoves, ...rows.map((l) => kitchenMove(c, { type: 'return', ingredientId: l.ingredientId, qty: -l.qty, unitCost: cost(l.ingredientId) }))],
+    moves: [...s.moves, ...rows.map((l) => move(c, { type: 'return', ingredientId: l.ingredientId, qty: l.qty, unitCost: cost(l.ingredientId), expiry: last(l.ingredientId), reason: 'Гал тогооноос' }))],
+  }, c, `Гал тогооноос буцаав: ${rows.length} бараа`)
+}
+
+/** Өдрийн эцсийн эсвэл ээлж хүлээлцэх тооллого. Зөрүү нь нормоос илүү, дутуу хэрэглэсэн хэмжээ. */
+export const countKitchen = (kind: KitchenCount['kind'], lines: readonly QtyLine[]): Command => (s, c) => {
+  require(s, c, 'production', 'edit')
+  if (!lines.length) fail('Тоолсон бараа алга')
+  if (new Set(lines.map((l) => l.ingredientId)).size !== lines.length) fail('Нэг бараа хоёр удаа орсон байна')
+  const rows = lines.map((l) => {
+    nonNegative(l.qty, nameOf(s, l.ingredientId))
+    return { ingredientId: l.ingredientId, book: kitchenLine(s, l.ingredientId).qty, counted: l.qty }
+  })
+  const moves = rows.filter((r) => Math.abs(r.counted - r.book) > EPS).map((r) => kitchenMove(c, {
+    type: 'count', ingredientId: r.ingredientId, qty: r.counted - r.book, reason: 'Тооллогын зөрүү',
+    unitCost: kitchenLine(s, r.ingredientId).avgCost || s.ingredients.find((i) => i.id === r.ingredientId)!.pricePerBase,
+  }))
+  const x: KitchenCount = { id: c.id(), at: c.now, day: c.today, by: c.userId, kind, lines: rows, acceptedBy: null, acceptedAt: null }
+  return log({ ...s, kitchenMoves: moves.length ? [...s.kitchenMoves, ...moves] : s.kitchenMoves, kitchenCounts: [...s.kitchenCounts, x] }, c,
+    `Гал тогооны тооллого (${kind === 'shift' ? 'ээлж хүлээлцэх' : 'өдрийн эцэс'}): ${rows.length} бараа, ${moves.length} зөрүүтэй`)
+}
+/** Дараагийн ээлж хүлээж аваагүй хамгийн сүүлийн тооллого */
+export const openHandover = (s: AppState) => { const x = s.kitchenCounts.at(-1); return x?.kind === 'shift' && !x.acceptedBy ? x : null }
+export const acceptHandover = (id: string): Command => (s, c) => {
+  require(s, c, 'production', 'edit')
+  const x = openHandover(s)
+  if (!x || x.id !== id) return fail('Энэ ээлжийг хүлээж авсан эсвэл дахин тоолсон байна')
+  if (x.by === c.userId) fail('Тоолсон хүн өөрөө хүлээж авахгүй')
+  return log({ ...s, kitchenCounts: s.kitchenCounts.map((y) => (y === x ? { ...x, acceptedBy: c.userId, acceptedAt: c.now } : y)) }, c, 'Гал тогооны ээлж хүлээн авав')
+}

@@ -13,7 +13,7 @@ describe('grossQty', () => {
   })
 })
 
-const stock = { minStock: 0, allergens: [], supplierId: null, prices: [] }
+const stock = { minStock: 0, maxStock: 0, allergens: [], supplierId: null, prices: [] }
 describe('costRecipe', () => {
   const items = new Map<string, Ingredient>([
     ['a', { id: 'a', name: 'Мах', group: '', unit: 'г', yieldRate: 0.8, pricePerBase: 10000, ...stock }],

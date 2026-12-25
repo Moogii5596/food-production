@@ -63,15 +63,14 @@ export const approveMenu = (week: Day): Command => (s, c) => {
   const next = put({ ...s, orders: [...s.orders, ...orders] }, { ...m, status: 'approved', approvedBy: c.userId })
   return log(next, c, `Цэс ${week}: батлав, ${orders.length} даалгавар үүсэв`)
 }
-/** Аль нэг даалгавар эхэлсэн эсвэл орц авсан бол нээхгүй. Бусад тохиолдолд даалгаврууд цуцлагдана. */
+/** Аль нэг даалгавар эхэлсэн бол нээхгүй. Бусад тохиолдолд даалгаврууд цуцлагдана. */
 export const reopenMenu = (week: Day): Command => (s, c) => {
   require(s, c, 'menu', 'approve')
   const m = menuOf(s, week)
   if (m.status !== 'approved') fail('Цэс батлагдаагүй байна')
   const ids = new Set(m.items.map((i) => i.id))
-  const issued = new Set(s.moves.map((x) => x.orderId))
-  const locked = s.orders.filter((o) => ids.has(o.menuItemId) && (o.status === 'started' || o.status === 'done' || issued.has(o.id)) && o.status !== 'cancelled')
-  if (locked.length) fail(`${locked.length} даалгавар эхэлсэн эсвэл орц авсан тул цэсийг буцааж нээхгүй`)
+  const locked = s.orders.filter((o) => ids.has(o.menuItemId) && (o.status === 'started' || o.status === 'done'))
+  if (locked.length) fail(`${locked.length} даалгавар эхэлсэн тул цэсийг буцааж нээхгүй`)
   const orders = s.orders.map((o) => (ids.has(o.menuItemId) && o.status === 'planned' ? { ...o, status: 'cancelled' as const } : o))
   return log(put({ ...s, orders }, { ...m, status: 'draft', approvedBy: null }), c, `Цэс ${week}: буцааж нээв`)
 }

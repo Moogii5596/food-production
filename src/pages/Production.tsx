@@ -1,16 +1,16 @@
 import { useState } from 'react'
-import { assignOrder, finishOrder, issueToOrder, returnFromOrder, startOrder, takeSample } from '../commands'
+import { assignOrder, finishOrder, startOrder, takeSample } from '../commands'
 import { can } from '../domain/access'
 import { addDays, dayNames, isDay, weekday } from '../domain/dates'
 import { sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
+import { kitchenLine } from '../domain/kitchen'
 import { recipeOf, serveLimits, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
-import { issuedFor, stockLine, usableQty } from '../domain/stock'
 import { meals, type AppState, type ProductionOrder } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Confirm, Empty, Err, Field, fromBig, Meter, Num, num, personName, Table, Tag, toBig } from '../ui'
+import { Empty, Err, Field, Meter, Num, num, personName, Table, Tag } from '../ui'
 
 export const orderTag = (o: ProductionOrder) =>
   o.status === 'done' ? <Tag tone="good">✓ Дууссан</Tag> : o.status === 'started' ? <Tag tone="warn">Хийж байна</Tag> : o.status === 'cancelled' ? <Tag>Цуцалсан</Tag> : <Tag>Хүлээж буй</Tag>
@@ -31,17 +31,20 @@ function Assign({ o }: { o: ProductionOrder }) {
   return <><Field label="Хариуцагч"><select value={o.assigneeId ?? ''} onChange={(e) => act(assignOrder(o.id, e.target.value || null))}><option value="">Сонгох</option>{people.map((e) => <option key={e.id} value={e.id}>{fullName(e)}</option>)}</select></Field><Err>{error}</Err></>
 }
 
+/** Энэ хоолны орц гал тогоонд бий */
+const enough = (s: AppState, o: ProductionOrder) => o.norm.every((n) => kitchenLine(s, n.ingredientId).qty + 10 >= n.gross * o.portions)
+
 /** Нэг хоолны явц: дутуу алхам нь дараагийн ажил */
 function Steps({ s, o }: { s: AppState; o: ProductionOrder }) {
   const steps: [string, boolean][] = [
-    ['Хариуцагч', !!o.assigneeId], ['Орц', issuedFor(s, o.id).size > 0], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
+    ['Хариуцагч', !!o.assigneeId], ['Орц', o.status !== 'planned' || enough(s, o)], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
     ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
   ]
   return <ol className="steps">{steps.map(([name, ok]) => <li key={name} className={ok ? 'done' : ''}><span aria-hidden="true">{ok ? '✓' : ''}</span>{name}<span className="sr">{ok ? ': болсон' : ': болоогүй'}</span></li>)}</ol>
 }
 
 function DayPage({ day }: { day: string }) {
-  const { s, today, allow } = useStore()
+  const { s, today } = useStore()
   const orders = sortOrders(s.orders.filter((o) => o.day === day && o.status !== 'cancelled'))
   return (
     <>
@@ -51,18 +54,15 @@ function DayPage({ day }: { day: string }) {
       </div>
       {orders.length === 0 && <Empty>Энэ өдөрт даалгавар алга. <a href={`#menu-${day}`}>Цэсийг батлахад</a> автоматаар үүснэ.</Empty>}
       {orders.length > 0 && <><p className="muted">{orders.filter((o) => o.status === 'done').length} / {orders.length} дууссан · {orders.reduce((n, o) => n + o.portions, 0)} порц</p><Meter percent={(orders.filter((o) => o.status === 'done').length / orders.length) * 100} /></>}
-      {meals.map((meal) => { const mine = orders.filter((o) => o.meal === meal); return mine.length > 0 && <section key={meal}><h2>{meal}</h2><div className="grid wide">{mine.map((o) => {
-        const issued = issuedFor(s, o.id).size > 0
-        return (
+      {meals.map((meal) => { const mine = orders.filter((o) => o.meal === meal); return mine.length > 0 && <section key={meal}><h2>{meal}</h2><div className="grid wide">{mine.map((o) => (
           <article className="panel order" key={o.id}>
             <div className="head"><h2><a href={`#production-${o.id}`}>{recipeOf(s, o).name}</a></h2>{orderTag(o)}</div>
             <p className="muted">{o.portions} порц{o.status === 'done' && ` · гарсан ${o.served}, хаясан ${o.made! - o.served!}`}</p>
             <Steps s={s} o={o} />
             <Assign o={o} />
-            <div className="actions"><a className={o.status === 'done' ? 'button' : 'button primary'} href={`#production-${o.id}`}>{o.status === 'done' ? 'Дэлгэрэнгүй' : !issued && allow('stock', 'edit') ? 'Орц олгох' : o.status === 'started' ? 'Дуусгах' : 'Нээх'}</a></div>
+            <div className="actions"><a className={o.status === 'done' ? 'button' : 'button primary'} href={`#production-${o.id}`}>{o.status === 'done' ? 'Дэлгэрэнгүй' : o.status === 'started' ? 'Дуусгах' : 'Нээх'}</a></div>
           </article>
-        )
-      })}</div></section> })}
+      ))}</div></section> })}
     </>
   )
 }
@@ -71,13 +71,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
   const { s, today, allow } = useStore()
   const { error, act } = useRun()
   const r = recipeOf(s, o)
-  const issued = issuedFor(s, o.id)
   const sample = s.samples.find((x) => x.orderId === o.id)
-  const open = o.status === 'planned' || o.status === 'started'
-  const rows = [...new Set([...o.norm.map((n) => n.ingredientId), ...issued.keys()])].map((id) => ({
-    i: s.ingredients.find((x) => x.id === id)!, norm: (o.norm.find((n) => n.ingredientId === id)?.gross ?? 0) * o.portions, issued: issued.get(id) ?? 0,
-  }))
-  const [mode, setMode] = useState<'issue' | 'return' | null>(null)
   return (
     <>
       <a href={`#production-${o.day}`}>← {o.day}</a>
@@ -92,7 +86,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
           {sample && <Tag tone="good">✓ Дээж авсан, {sample.keepUntil} хүртэл</Tag>}
           <button onClick={() => window.print()}>Хэвлэх</button>
         </div>
-        {o.status === 'planned' && issued.size === 0 && <p className="muted">Агуулахаас орц хараахан олгоогүй.</p>}
+        {o.status === 'planned' && !enough(s, o) && <p className="note">Гал тогоонд орц дутуу байна. {s.kitchenSlips.some((x) => x.status === 'sent') ? <a href="#kitchen">Агуулахаас ирснийг хүлээж авах</a> : 'Нярав олгоогүй.'}</p>}
       </div>
       {o.status === 'started' && allow('production', 'edit') && <Finish o={o} />}
       {o.status === 'done' && (
@@ -105,16 +99,11 @@ function OrderPage({ o }: { o: ProductionOrder }) {
         </dl></div>
       )}
       <section>
-        <div className="head"><h2>Орц, {o.portions} порцод</h2>
-          {allow('stock', 'edit') && !mode && <div className="actions">
-            {open && <button className={issued.size ? '' : 'primary'} onClick={() => setMode('issue')}>{issued.size ? 'Нэмж олгох' : 'Орц олгох'}</button>}
-            {[...issued.values()].some((q) => q > 0) && <button onClick={() => setMode('return')}>Буцаалт авах</button>}
-          </div>}
-        </div>
-        {mode ? <Transfer key={mode} mode={mode} o={o} rows={rows} onClose={() => setMode(null)} />
-          : <Table head={['Орц', 'Нормоор', 'Олгосон', 'Агуулахад']} rows={rows.map(({ i, norm, issued: q }) => ({
-              key: i.id, cells: [i.name, <b>{quantity(norm, i.unit)}</b>, q ? quantity(q, i.unit) : '–', quantity(usableQty(stockLine(s, i.id), today), i.unit)],
-            }))} />}
+        <h2>Орц, {o.portions} порцод</h2>
+        <Table head={['Орц', 'Нормоор', ...(o.status === 'planned' ? ['Гал тогоонд'] : [])]} rows={o.norm.map((n) => {
+          const i = s.ingredients.find((x) => x.id === n.ingredientId)!, want = n.gross * o.portions, have = kitchenLine(s, i.id).qty
+          return { key: i.id, cells: [i.name, <b>{quantity(want, i.unit)}</b>, ...(o.status === 'planned' ? [<>{have + 10 < want && <Tag tone="warn">дутуу</Tag>} {quantity(have, i.unit)}</>] : [])] }
+        })} />
       </section>
       <section><h2>Хийх дараалал</h2><div className="panel">
         {r.minutes && <p><b>{r.minutes} минут</b> · олгох хэм {serveLimits[r.serve].text}</p>}
@@ -143,28 +132,5 @@ function Finish({ o }: { o: ProductionOrder }) {
       <Err>{error}</Err>
       <button className="primary">Дуусгах</button>
     </form>
-  )
-}
-
-interface Row { i: ReturnType<typeof useStore>['s']['ingredients'][number]; norm: number; issued: number }
-function Transfer({ mode, o, rows, onClose }: { mode: 'issue' | 'return'; o: ProductionOrder; rows: Row[]; onClose: () => void }) {
-  const { s, today } = useStore()
-  const { error, act } = useRun()
-  const issue = mode === 'issue'
-  const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(rows.map((r) => [r.i.id, issue ? toBig(Math.max(0, r.norm - r.issued), r.i.unit) : '0'])))
-  const lines = rows.map((r) => ({ ingredientId: r.i.id, qty: fromBig(qty[r.i.id] ?? '', r.i.unit) }))
-  return (
-    <div className="panel">
-      <p className="muted">{issue ? 'Нормоор бөглөгдсөн. Бодитоор олгосон хэмжээгээ засна.' : 'Хэрэглээгүй үлдсэнийг агуулахад буцаана.'}</p>
-      <Table head={['Орц', issue ? 'Олгох' : 'Буцаах', issue ? 'Агуулахад' : 'Олгосон']} rows={rows.map((r) => ({
-        key: r.i.id, cells: [r.i.name, <span className="qty"><Num label={r.i.name} value={qty[r.i.id] ?? ''} onChange={(v) => setQty({ ...qty, [r.i.id]: v })} /> {bigUnit(r.i.unit)}</span>,
-          quantity(issue ? usableQty(stockLine(s, r.i.id), today) : r.issued, r.i.unit)],
-      }))} />
-      <Err>{error}</Err>
-      <div className="actions">
-        <Confirm className="primary" label={issue ? 'Олгох' : 'Буцаалт авах'} ask="Үлдэгдэл өөрчлөгдөнө." onYes={() => act(issue ? issueToOrder(o.id, lines) : returnFromOrder(o.id, lines), onClose)} />
-        <button onClick={onClose}>Хаах</button>
-      </div>
-    </div>
   )
 }

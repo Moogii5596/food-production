@@ -2,6 +2,7 @@ import { baseSize } from './costing'
 import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
 import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
 import { equipmentStatus, supplyStatus } from './facility'
+import { openHandover } from './kitchen'
 import { fullName } from './names'
 import { recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
@@ -11,9 +12,9 @@ import type { Module } from './access'
 
 const done = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status === 'done' && inRange(o.day, from, to))
 const live = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status !== 'cancelled' && inRange(o.day, from, to))
-/** Олгосон − буцаасан, ₮ (эерэг) */
-const actualCost = (s: AppState, orderIds: Set<string>) =>
-  s.moves.reduce((n, m) => (m.orderId && orderIds.has(m.orderId) ? n - moveCost(s, m) : n), 0)
+/** Бодит зарцуулалт = нормоор хасагдсан ± гал тогооны тооллогын зөрүү */
+const usage = (s: AppState, orderIds: Set<string>, from: Day, to: Day) =>
+  s.kitchenMoves.filter((m) => (m.type === 'use' ? orderIds.has(m.orderId!) : m.type === 'count' && inRange(m.day, from, to)))
 
 /** 1. Цэсийн төлөвлөгөө ба гүйцэтгэл */
 export function planVsMade(s: AppState, from: Day, to: Day) {
@@ -33,19 +34,15 @@ export function normVsActual(s: AppState, from: Day, to: Day) {
     r.norm += n.gross * o.made!
     r.normCost += ((n.gross * o.made!) / baseSize(unit.get(n.ingredientId)!.unit)) * n.price
   }
-  const issuedOrders = new Set<string>()
-  for (const m of s.moves) if (m.orderId && ids.has(m.orderId)) {
+  for (const m of usage(s, ids, from, to)) {
     const r = row(m.ingredientId)
     r.actual -= m.qty
     r.actualCost -= moveCost(s, m)
-    issuedOrders.add(m.orderId)
   }
   const lines = [...rows].map(([id, r]) => ({ ingredient: unit.get(id)!, ...r, diff: r.actual - r.norm, percent: r.norm ? ((r.actual - r.norm) / r.norm) * 100 : null, diffCost: r.actualCost - r.normCost }))
     .sort((a, b) => b.diffCost - a.diffCost)
   const last = orders.reduce((m, o) => (o.day > m ? o.day : m), '')
-  const missingIssue = orders.length - issuedOrders.size
-  const counted = s.counts.some((x) => x.day >= last)
-  return { lines, orders: orders.length, missingIssue, provisional: orders.length > 0 && (missingIssue > 0 || !counted) }
+  return { lines, orders: orders.length, provisional: orders.length > 0 && !s.kitchenCounts.some((x) => x.day >= last && x.day <= to) }
 }
 
 /** 3. Порцын өртөг ба төсөв, өдрөөр. Бодит өртөгт амтлагчийн хувийг нэмнэ (агуулахаар явдаггүй). */
@@ -54,7 +51,7 @@ export function dailyCost(s: AppState, from: Day, to: Day) {
     const orders = done(s, day, day)
     const served = orders.reduce((n, o) => n + o.served!, 0)
     if (!served) return []
-    const cost = actualCost(s, new Set(orders.map((o) => o.id))) * (1 + s.settings.seasoning)
+    const cost = -usage(s, new Set(orders.map((o) => o.id)), day, day).reduce((n, m) => n + moveCost(s, m), 0) * (1 + s.settings.seasoning)
     return [{ day, served, cost, perPortion: cost / served }]
   })
 }
@@ -67,7 +64,7 @@ export function wasteReport(s: AppState, from: Day, to: Day) {
     rows.set(reason, { reason, portions: r.portions + portions, cost: r.cost + cost })
   }
   for (const o of done(s, from, to)) if (o.made! > o.served!) add(`Хоол: ${o.wasteReason}`, o.made! - o.served!, (o.made! - o.served!) * o.normCost)
-  for (const m of s.moves) if (m.type === 'waste' && inRange(m.day, from, to)) add(`Орц: ${m.reason}`, 0, -moveCost(s, m))
+  for (const m of [...s.moves, ...s.kitchenMoves]) if (m.type === 'waste' && inRange(m.day, from, to)) add(`Орц: ${m.reason}`, 0, -moveCost(s, m))
   return [...rows.values()].sort((a, b) => b.cost - a.cost)
 }
 
@@ -144,6 +141,8 @@ export function summary(s: AppState, from: Day, to: Day, today: Day) {
 }
 
 export interface Alert { level: 'high' | 'mid'; module: Module; text: string; href: string }
+/** `#stock-purchases` → `stock` */
+export const pageOf = (href: string) => href.slice(1).split('-')[0]!
 const mealOrder: Record<Meal, number> = { Өглөө: 0, Өдөр: 1, Орой: 2 }
 export const sortOrders = <T extends { day: Day; meal: Meal }>(list: readonly T[]) =>
   [...list].sort((a, b) => a.day.localeCompare(b.day) || mealOrder[a.meal] - mealOrder[b.meal])
@@ -158,6 +157,14 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (n(late)) add('high', 'production', '#production', `${n(late)} өнгөрсөн даалгавар дуусаагүй`)
   const free = s.orders.filter((o) => o.day === today && o.status === 'planned' && !o.assigneeId)
   if (n(free)) add('high', 'production', '#production', `Өнөөдрийн ${n(free)} даалгавар хариуцагчгүй`)
+
+  const sent = s.kitchenSlips.filter((x) => x.status === 'sent')
+  if (n(sent)) add('high', 'production', '#kitchen', `Агуулахаас ${sent.reduce((k, x) => k + n(x.lines), 0)} бараа ирсэн, хүлээж авна`)
+  const forgotten = sent.filter((x) => x.day < today)
+  if (n(forgotten)) add('high', 'stock', '#stock-give', `${n(forgotten)} олголтыг гал тогоо хүлээж аваагүй`)
+  if (openHandover(s)) add('mid', 'production', '#kitchen', 'Ээлжийн тооллогыг дараагийн ээлж хүлээж аваагүй')
+  const cooked = s.orders.filter((o) => o.status === 'done' && o.day < today).reduce((m, o) => (o.day > m ? o.day : m), '')
+  if (cooked && !s.kitchenCounts.some((x) => x.day >= cooked)) add('mid', 'production', '#kitchen-count', `Гал тогооны ${cooked}-ны тооллого хийгээгүй`)
 
   const stock = stockReport(s, today)
   for (const r of stock.filter((x) => x.expired)) add('high', 'stock', '#stock', `${r.ingredient.name}: хугацаа ${r.expiry}-нд дууссан, акт хийнэ`)

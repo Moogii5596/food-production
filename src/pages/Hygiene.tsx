@@ -7,11 +7,15 @@ import { sortOrders } from '../domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../domain/selfcheck'
 import type { Answer, ContractDoc, TempPoint } from '../domain/types'
 import { useRun, useStore } from '../store'
+import { seesDishes } from '../sync'
 import { Chips, Confirm, Empty, Err, Field, Modal, Num, num, personName, Table, Tabs, Tag } from '../ui'
 
 export function HygienePages({ sub }: { sub: string }) {
-  const page = sub === 'samples' ? <Samples /> : sub === 'duties' ? <Duties /> : sub === 'docs' ? <Docs /> : sub === 'check' ? <SelfCheckPage /> : <Temps />
-  return <><h1>Эрүүл ахуй</h1><Tabs current={sub ? `hygiene-${sub}` : 'hygiene'} items={[['hygiene', 'Хэм'], ['hygiene-samples', 'Дээж'], ['hygiene-duties', 'Үүргийн хуанли'], ['hygiene-docs', 'Гэрээ, гэрчилгээ'], ['hygiene-check', '50 асуулт']]} />{page}</>
+  const { s, userId } = useStore()
+  const dishes = seesDishes(s, userId)
+  const tabs: [string, string][] = [['hygiene', 'Хэм'], ['hygiene-samples', 'Дээж'], ['hygiene-duties', 'Үүргийн хуанли'], ['hygiene-docs', 'Гэрээ, гэрчилгээ'], ['hygiene-check', '50 асуулт']]
+  const page = sub === 'samples' && dishes ? <Samples /> : sub === 'duties' ? <Duties /> : sub === 'docs' ? <Docs /> : sub === 'check' ? <SelfCheckPage /> : <Temps />
+  return <><h1>Эрүүл ахуй</h1><Tabs current={sub ? `hygiene-${sub}` : 'hygiene'} items={tabs.filter(([k]) => dishes || k !== 'hygiene-samples')} />{page}</>
 }
 
 function Temps() {

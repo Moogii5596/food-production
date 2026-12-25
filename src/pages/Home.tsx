@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { addDays, weekday, weekStart, dayNames } from '../domain/dates'
 import { recipeOf } from '../domain/production'
-import { alerts, dailyCost, sortOrders, stockReport, summary } from '../domain/reports'
+import { alerts, dailyCost, pageOf, sortOrders, stockReport, summary } from '../domain/reports'
 import { meals, shiftKinds } from '../domain/types'
 import { Bars } from '../chart'
 import { money } from '../format'
 import { Icon, type IconName } from '../icons'
 import { useStore } from '../store'
+import { seesDishes } from '../sync'
 import { Empty, Meter, personName, Stat } from '../ui'
 import { orderTag } from './Production'
 
@@ -29,11 +30,12 @@ export function HomePage() {
   ]
   const waits = waiting.reduce((n, [k]) => n + k, 0)
   const shifts = s.shifts.filter((x) => x.employeeId === userId && x.day >= today && x.day < addDays(today, 7)).sort((a, b) => a.day.localeCompare(b.day))
-  const prices = allow('norms', 'view')
+  const prices = allow('norms', 'view'), dishes = seesDishes(s, userId)
   const low = stockReport(s, today).filter((r) => r.low).length
   const actions: [boolean, IconName, string, string][] = [
     [allow('production', 'edit'), 'production', 'Үйлдвэрлэл', '#production'],
-    [allow('stock', 'edit') && !allow('production', 'edit'), 'stock', 'Орц олгох', '#stock'],
+    [allow('stock', 'edit') && !allow('production', 'edit'), 'stock', 'Гал тогоонд олгох', '#stock-give'],
+    [allow('production', 'edit'), 'kitchen', 'Гал тогоо тоолох', '#kitchen-count'],
     [allow('hygiene', 'edit'), 'hygiene', 'Хэм бүртгэх', '#hygiene'],
     [allow('menu', 'edit'), 'menu', 'Ирэх 7 хоногийн цэс', `#menu-${addDays(weekStart(today), 7)}`],
     [allow('facility', 'view'), 'facility', 'Эвдрэл мэдээлэх', '#facility-report'],
@@ -45,12 +47,12 @@ export function HomePage() {
       <div className="kpis">
         {waits > 0 && <Stat name="Таныг хүлээж байна" value={waits} note="батлах зүйл" href={waiting.find(([k]) => k)![1]} tone="warn" />}
         {prices && <Stat name="Порцын өртөг, 7 хоног" value={sum.perPortion ? money(sum.perPortion) : '–'} note={`төсөв ${money(s.settings.budgetPerPortion)}`} href={allow('reports', 'view') ? '#reports' : undefined} tone={sum.perPortion && sum.perPortion > s.settings.budgetPerPortion ? 'bad' : undefined} />}
-        <Stat name="Хаягдал, 7 хоног" value={sum.wastePercent === null ? '–' : `${sum.wastePercent.toFixed(1)}%`} note={prices ? money(sum.wasteCost) : `${sum.made - sum.served} порц`} />
+        {dishes && <Stat name="Хаягдал, 7 хоног" value={sum.wastePercent === null ? '–' : `${sum.wastePercent.toFixed(1)}%`} note={prices ? money(sum.wasteCost) : `${sum.made - sum.served} порц`} />}
         <Stat name="Эрүүл ахуй, 7 хоног" value={sum.hygienePercent === null ? '–' : `${sum.hygienePercent.toFixed(0)}%`} note="бүртгэлийн биелэлт" href={allow('hygiene', 'view') ? '#hygiene' : undefined} />
         {allow('stock', 'view') && <Stat name="Дутагдах бараа" value={low} note="доод үлдэгдлээс бага" href="#stock-purchases" tone={low ? 'warn' : undefined} />}
       </div>
       <div className="split">
-        <section>
+        {dishes && <section>
           <div className="head"><h2>Өнөөдрийн үйлдвэрлэл</h2>{orders.length > 0 && <span className="muted">{finished} / {orders.length} дууссан</span>}</div>
           {orders.length > 0 && <Meter percent={(finished / orders.length) * 100} />}
           {orders.length === 0 && <Empty>Өнөөдөр батлагдсан цэс алга. {allow('menu', 'view') && <a href="#menu">Цэс нээх</a>}</Empty>}
@@ -62,11 +64,11 @@ export function HomePage() {
               <div className="panel"><Bars label="Порцын бодит өртөг өдрөөр, төсвийн шугамтай" line={s.settings.budgetPerPortion} lineLabel="Төсөв" data={days.map((d) => ({ key: d.day, short: d.day.slice(5).replace('-', '.'), value: d.perPortion, note: `${d.served} порц` }))} /></div>
             </>
           )}
-        </section>
+        </section>}
         <section>
           <div className="head"><h2>Анхаарах зүйлс</h2>{high > 0 && <span className="muted">{high} яаралтай</span>}</div>
           {list.length === 0 && <Empty>Анхаарах зүйл алга.</Empty>}
-          <ul className="list alerts">{(all ? list : list.slice(0, firstAlerts)).map((a) => <li key={a.text} className={a.level}><a href={a.href}><Icon name={a.module === 'payment' ? 'stock' : a.module} /><span>{a.level === 'high' && <span className="sr">Яаралтай: </span>}{a.text}</span></a></li>)}</ul>
+          <ul className="list alerts">{(all ? list : list.slice(0, firstAlerts)).map((a) => <li key={a.text} className={a.level}><a href={a.href}><Icon name={pageOf(a.href) as IconName} /><span>{a.level === 'high' && <span className="sr">Яаралтай: </span>}{a.text}</span></a></li>)}</ul>
           {list.length > firstAlerts && <p><button onClick={() => setAll(!all)}>{all ? 'Хураах' : `Бүгдийг үзэх (${list.length})`}</button></p>}
           {shifts.length > 0 && <><h2>Миний ээлж</h2><ul className="list">{shifts.map((x) => <li key={x.id}><div><b>{x.day === today ? 'Өнөөдөр' : dayNames[weekday(x.day)]}</b><span>{shiftKinds[x.kind].time}</span></div></li>)}</ul></>}
         </section>

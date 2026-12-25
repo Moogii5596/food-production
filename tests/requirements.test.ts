@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { menuRequirements } from '../src/domain/requirements'
 import type { Ingredient } from '../src/domain/types'
 
-const meat: Ingredient = { id: 'a', name: 'Мах', group: '', unit: 'г', yieldRate: 0.8, pricePerBase: 10000, minStock: 0, allergens: [], supplierId: null, prices: [] }
+const meat: Ingredient = { id: 'a', name: 'Мах', group: '', unit: 'г', yieldRate: 0.8, pricePerBase: 10000, minStock: 0, maxStock: 0, allergens: [], supplierId: null, prices: [] }
 const recipe = (netQty: number) => ({ items: [{ ingredientId: 'a', netQty }] })
 const rs = new Map([['x', recipe(80)], ['y', recipe(40)]])
 const item = (recipeId: string, portions: number) => ({ recipeId, portions })

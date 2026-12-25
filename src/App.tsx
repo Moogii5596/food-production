@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { brand } from './brand'
 import { modules, type Module } from './domain/access'
-import { alerts } from './domain/reports'
+import { alerts, pageOf } from './domain/reports'
 import { Icon, type IconName } from './icons'
 import { FacilityPages } from './pages/Facility'
 import { HomePage } from './pages/Home'
 import { HygienePages } from './pages/Hygiene'
+import { KitchenPages } from './pages/Kitchen'
 import { MenuPage } from './pages/Menu'
 import { ProductionPages } from './pages/Production'
 import { RecipePages } from './pages/Recipes'
@@ -23,6 +24,7 @@ const pages: Record<PageKey, { name: string; group: (typeof groups)[number]; mod
   home: { name: 'Самбар', group: 'Өдөр тутам', show: () => <HomePage /> },
   menu: { name: 'Цэс', group: 'Өдөр тутам', module: 'menu', show: (sub) => <MenuPage key={sub} sub={sub} /> },
   production: { name: 'Үйлдвэрлэл', group: 'Өдөр тутам', module: 'production', show: (sub) => <ProductionPages sub={sub} /> },
+  kitchen: { name: 'Гал тогоо', group: 'Өдөр тутам', module: 'production', show: (sub) => <KitchenPages sub={sub} /> },
   stock: { name: 'Агуулах', group: 'Өдөр тутам', module: 'stock', show: (sub) => <StockPages sub={sub} /> },
   hygiene: { name: 'Эрүүл ахуй', group: 'Өдөр тутам', module: 'hygiene', show: (sub) => <HygienePages sub={sub} /> },
   facility: { name: 'Аж ахуй', group: 'Өдөр тутам', module: 'facility', show: (sub) => <FacilityPages sub={sub} /> },
@@ -50,12 +52,12 @@ export function App() {
   useEffect(() => { document.querySelectorAll('.tabs [aria-current]').forEach((e) => e.scrollIntoView({ block: 'nearest', inline: 'center' })) }, [page, sub])
 
   const list = (Object.keys(pages) as PageKey[]).filter((k) => !pages[k].module || allow(pages[k].module, 'view'))
-  /** Модуль бүрийн яаралтай зүйлийн тоо */
+  /** Хэсэг бүрийн яаралтай зүйлийн тоо, хаягаар нь */
   const urgent = useMemo(() => {
     const n = new Map<string, number>()
-    for (const a of alerts(s, today)) if (a.level === 'high') n.set(a.module, (n.get(a.module) ?? 0) + 1)
+    for (const a of alerts(s, today)) if (a.level === 'high' && allow(a.module, 'view')) { const p = pageOf(a.href); n.set(p, (n.get(p) ?? 0) + 1) }
     return n
-  }, [s, today])
+  }, [s, today, allow])
   const link = (key: PageKey) => {
     const n = key === 'setup' ? undefined : urgent.get(key)
     return <a key={key} href={`#${key}`} aria-current={page === key ? 'page' : undefined}><Icon name={key} /><span>{pages[key].name}</span>{n && <b className="count"><span className="sr">яаралтай </span>{n}</b>}</a>

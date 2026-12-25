@@ -6,7 +6,7 @@ import { allergensOf, draftRecipe, ingredientMap, missingFields, rates, recipeHe
 import { serveKinds, type Ingredient, type Recipe, type RecipeFields, type ServeKind, type Unit } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, Modal, Num, num, personName, Table, Tag, toBig } from '../ui'
+import { bigUnit, Chips, Confirm, Empty, Err, Field, Modal, Num, num, personName, Table, Tag } from '../ui'
 
 export function RecipePages({ sub, norms }: { sub: string; norms?: boolean }) {
   const { s, allow } = useStore()
@@ -163,12 +163,12 @@ function Norms() {
 function IngredientForm({ i, onClose }: { i: Ingredient | null; onClose: () => void }) {
   const { s } = useStore()
   const { error, act } = useRun()
-  const [f, setF] = useState({ name: i?.name ?? '', group: i?.group ?? '', unit: i?.unit ?? 'г' as Unit, y: i ? String(Math.round(i.yieldRate * 1000) / 10) : '100', price: String(i?.pricePerBase ?? ''), min: i ? toBig(i.minStock, i.unit) : '0', allergens: i?.allergens.join(', ') ?? '', supplierId: i?.supplierId ?? '' })
+  const [f, setF] = useState({ name: i?.name ?? '', group: i?.group ?? '', unit: i?.unit ?? 'г' as Unit, y: i ? String(Math.round(i.yieldRate * 1000) / 10) : '100', price: String(i?.pricePerBase ?? ''), allergens: i?.allergens.join(', ') ?? '', supplierId: i?.supplierId ?? '' })
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p })
   return (
     <form onSubmit={(e) => {
       e.preventDefault()
-      act(saveIngredient(i?.id ?? null, { name: f.name, group: f.group, unit: f.unit, yieldRate: num(f.y) / 100, pricePerBase: num(f.price), minStock: fromBig(f.min, f.unit), allergens: f.allergens.split(',').map((x) => x.trim()).filter(Boolean), supplierId: f.supplierId || null }), onClose)
+      act(saveIngredient(i?.id ?? null, { name: f.name, group: f.group, unit: f.unit, yieldRate: num(f.y) / 100, pricePerBase: num(f.price), allergens: f.allergens.split(',').map((x) => x.trim()).filter(Boolean), supplierId: f.supplierId || null }), onClose)
     }}>
       <div className="fields">
         <Field label="Нэр"><input value={f.name} maxLength={100} onChange={(e) => set({ name: e.target.value })} /></Field>
@@ -177,7 +177,6 @@ function IngredientForm({ i, onClose }: { i: Ingredient | null; onClose: () => v
         <Field label="Нэгж"><select value={f.unit} disabled={!!i} onChange={(e) => set({ unit: e.target.value as Unit })}><option value="г">кг / г</option><option value="мл">л / мл</option><option value="ш">ширхэг</option></select></Field>
         <Field label="Цэвэр гарц, %"><Num value={f.y} onChange={(v) => set({ y: v })} /></Field>
         <Field label={`Үнэ, ₮ / ${bigUnit(f.unit)}`}><Num value={f.price} onChange={(v) => set({ price: v })} /></Field>
-        <Field label={`Доод үлдэгдэл, ${bigUnit(f.unit)}`}><Num value={f.min} onChange={(v) => set({ min: v })} /></Field>
         <Field label="Харшил үүсгэгч (таслалаар)"><input value={f.allergens} onChange={(e) => set({ allergens: e.target.value })} /></Field>
         <Field label="Нийлүүлэгч"><select value={f.supplierId} onChange={(e) => set({ supplierId: e.target.value })}><option value="">–</option>{s.suppliers.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
       </div>

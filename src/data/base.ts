@@ -21,20 +21,20 @@ const serveOf = (name: string, category: string): ServeKind =>
 
 export function baseState(startDay: string): AppState {
   return {
-    schema: 2,
+    schema: 3,
     positions: staffJson.positions as Position[],
     employees: staffJson.employees as Employee[],
     access: defaultAccess,
     certs: {}, shifts: [],
     ingredients: ingredientsJson.map((i): Ingredient => ({
-      ...i, unit: i.unit as Unit, minStock: 0, allergens: allergens[i.name] ?? [], supplierId: supplierOf(i.group),
+      ...i, unit: i.unit as Unit, minStock: 0, maxStock: 0, allergens: allergens[i.name] ?? [], supplierId: supplierOf(i.group),
       prices: [{ day: startDay, price: i.pricePerBase }],
     })),
     recipes: recipesJson.map((r): Recipe => ({
       id: r.id, version: 1, status: 'approved', name: r.name, category: r.category, serve: serveOf(r.name, r.category), items: r.items,
       method: methods[r.name]?.method ?? '', minutes: methods[r.name]?.minutes ?? null, kcal: null, approvedBy: 'demo-3', approvedAt: startDay,
     })),
-    menus: [], orders: [], moves: [], counts: [],
+    menus: [], orders: [], moves: [], counts: [], kitchenSlips: [], kitchenMoves: [], kitchenCounts: [],
     suppliers: [
       { id: 'sup-meat', name: 'Жишээ Мах ХХК', phone: '00000101' },
       { id: 'sup-veg', name: 'Жишээ Ногоо ХХК', phone: '00000102' },

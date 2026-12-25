@@ -2,8 +2,11 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import init from '../supabase/migrations/20261224193924_food_production_init.sql?raw'
 import google from '../supabase/migrations/20261224194328_food_production_google_login.sql?raw'
 import facility from '../supabase/migrations/20261225090000_food_production_facility.sql?raw'
+import kitchenSql from '../supabase/migrations/20261225150000_food_production_kitchen.sql?raw'
+import { purchaseTotal } from '../src/domain/purchasing'
 import { demoState } from '../src/data/demo'
 import { addDays, todayUb, weekStart } from '../src/domain/dates'
+import { kitchenNeed } from '../src/domain/kitchen'
 import type { AppState } from '../src/domain/types'
 import * as cmd from '../src/commands'
 import type { NamedCommand } from '../src/commands'
@@ -46,14 +49,14 @@ const newStaff = async (firstName: string, positionId: string, email: string) =>
 type Staff = Awaited<ReturnType<typeof newStaff>>
 let chef: Staff, keeper: Staff, cook: Staff
 
-beforeAll(async () => { srv = await testServer(init, google, facility); await load(srv.owner) })
+beforeAll(async () => { srv = await testServer(init, google, facility, kitchenSql); await load(srv.owner) })
 
 describe('зөрүү', () => {
   it('demo төлөв: хүснэгт рүү хадгалаад уншихад яг ижил', async () => {
     const s = demoState(today)
     const empty = { ...s, ...Object.fromEntries(Object.entries(s).filter(([, v]) => Array.isArray(v)).map(([k]) => [k, []])), access: {}, certs: {} } as AppState
     expect(applyChanges(empty, diff(empty, s))).toEqual(s)
-    const other = await testServer(init, google, facility)
+    const other = await testServer(init, google, facility, kitchenSql)
     const site = (await other.one<{ id: string }>(`insert into sites (slug, name) values ('demo', 'Demo') returning id`))!.id
     const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     const tables = Object.fromEntries(Object.entries(diff(empty, s).tables).map(([t, c]) => [t, { put: c.put!.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), v]))) }]))
@@ -108,6 +111,17 @@ it('аж ахуйн migration: хуучин 9 баганатай эрхийг н
   expect(rows.map((r) => [r.position_id, r.levels.length, r.levels[0], r.levels[9]])).toEqual([['cook', 10, 'edit', 'view'], ['custom', 10, 'edit', 'none'], ['production-manager', 10, 'approve', 'approve']])
 })
 
+it('гал тогооны migration: няравын анхны эрхийг л хумина, гараар өөрчилснийг хөндөхгүй', async () => {
+  for (const [recipes, after] of [['none', 'none'], ['approve', 'view']]) {
+    const old = await testServer(init, google, facility)
+    await old.pg.exec(`insert into positions (site_id, id, name, is_active) values ('${old.site}', 'storekeeper', 'x', true);
+      insert into position_access (site_id, position_id, levels) values ('${old.site}', 'storekeeper', array['none','${recipes}','view','view','view','edit','edit','view','none','edit'])`)
+    await old.pg.exec(kitchenSql)
+    await old.pg.exec('set search_path = food_production, public')
+    expect((await old.one<{ levels: string[] }>('select levels from position_access'))!.levels[4]).toBe(after)
+  }
+})
+
 describe('сервер дүрмийг өөрөө шалгана', () => {
   it('эрхгүй команд, танихгүй команд, буруу аргумент', async () => {
     expect((await run(cook.token, cmd.approveRecipe('TK-001'))).body.error).toMatch('эрх алга')
@@ -135,19 +149,33 @@ describe('сервер дүрмийг өөрөө шалгана', () => {
     await okRun(chef.token, cmd.saveMenuItem(week, { id: 'm1', day: today, meal: 'Өдөр', recipeId: 'TK-001', portions: 10 }))
     await okRun(srv.owner, cmd.approveMenu(week))
     const order = state(srv.owner).orders[0]!
+    await load(keeper.token)
+    const blind = JSON.stringify(state(keeper.token))
+    for (const secret of ['TK-001', state(srv.owner).recipes.find((r) => r.id === 'TK-001')!.name]) expect(blind).not.toContain(secret)
     expect(order.normCost).toBeGreaterThan(0)
     await okRun(keeper.token, cmd.saveSupplier(null, { name: 'Туршилт', phone: '' }))
     await okRun(keeper.token, cmd.createPurchase({ supplierId: state(keeper.token).suppliers[0]!.id, dueDay: today, lines: order.norm.map((n) => ({ ingredientId: n.ingredientId, qty: Math.ceil(n.gross * 10), price: n.price })) }))
     const po = state(keeper.token).purchases[0]!
-    await okRun(srv.owner, cmd.approvePurchase(po.id))
+    await load(srv.owner)
+    await okRun(srv.owner, cmd.approvePurchase(po.id, purchaseTotal(state(srv.owner), state(srv.owner).purchases[0]!)))
     await okRun(keeper.token, cmd.receivePurchase(po.id, { qualityOk: true, note: '', lines: po.lines.map((l) => ({ ingredientId: l.ingredientId, received: l.qty, expiry: addDays(today, 5) })) }))
-    await okRun(keeper.token, cmd.issueToOrder(order.id, order.norm.map((n) => ({ ingredientId: n.ingredientId, qty: n.gross * 10 }))))
+    await load(keeper.token)
+    await okRun(keeper.token, cmd.sendToKitchen(kitchenNeed(state(keeper.token), today, today).map((x) => ({ ingredientId: x.ingredient.id, qty: Math.min(x.give, po.lines.find((l) => l.ingredientId === x.ingredient.id)!.qty) }))))
+    await load(cook.token)
+    const slip = state(cook.token).kitchenSlips[0]!
+    expect(slip.lines.every((l) => l.unitCost === 0)).toBe(true)
+    await okRun(cook.token, cmd.acceptSlip(slip.id, null, ''))
     await okRun(chef.token, cmd.assignOrder(order.id, cook.employeeId))
     await load(cook.token)
     await okRun(cook.token, cmd.startOrder(order.id))
     await okRun(cook.token, cmd.finishOrder(order.id, { made: 10, served: 9, wasteReason: 'Бусад', serveTemp: 70, tempAction: '' }))
     await load(srv.owner)
     expect(state(srv.owner).orders[0]).toMatchObject({ status: 'done', served: 9, doneBy: cook.employeeId })
+    await okRun(cook.token, cmd.countKitchen('shift', [{ ingredientId: order.norm[0]!.ingredientId, qty: 0 }]))
+    await load(chef.token)
+    expect((await run(cook.token, cmd.acceptHandover(state(cook.token).kitchenCounts[0]!.id))).body.error).toMatch('өөрөө')
+    await okRun(chef.token, cmd.acceptHandover(state(chef.token).kitchenCounts[0]!.id))
+    for (const sql of ['update kitchen_slips set note = 1', 'delete from kitchen_counts', `update kitchen_counts set lines = '[]'`, 'delete from kitchen_moves']) await expect(srv.pg.exec(sql)).rejects.toThrow('өөрчлөхгүй')
   })
   it('хоёр хүн зэрэг: хоцорсон нь шинэ төлөв дээр дахин шалгагдана', async () => {
     const day = addDays(weekStart(today), 7)

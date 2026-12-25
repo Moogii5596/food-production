@@ -20,6 +20,8 @@ export interface Ingredient {
   pricePerBase: number
   /** Доод үлдэгдэл, орцын нэгжээр */
   minStock: number
+  /** Дээд үлдэгдэл. 0-ээс их бол доод хэмжээнээс буухад энэ хүртэл автоматаар захиална. */
+  maxStock: number
   allergens: string[]
   supplierId: string | null
   prices: { day: Day; price: number }[]
@@ -84,12 +86,52 @@ export interface StockMove {
   /** 1 кг, л, ш-ийн өртөг, ₮ */
   unitCost: number
   expiry: Day | null
-  orderId: string | null
+  /** Хуучин багана. Орцыг одоо даалгавраар биш, гал тогоонд олгоно. */
+  orderId: null
+  /** Гал тогооны аль олголт */
+  slipId: string | null
   purchaseId: string | null
   reason: string | null
   by: string
 }
 export interface StockCount { id: string; day: Day; by: string; lines: { ingredientId: string; book: number; counted: number }[] }
+
+export interface KitchenSlip {
+  id: string
+  at: string
+  day: Day
+  lines: { ingredientId: string; qty: number; unitCost: number; expiry: Day | null; received: number | null }[]
+  status: 'sent' | 'received' | 'cancelled'
+  sentBy: string
+  receivedBy: string | null
+  receivedAt: string | null
+  note: string | null
+}
+export const kitchenMoveTypes = { receipt: 'Агуулахаас', use: 'Нормоор', return: 'Буцаасан', count: 'Тооллого', waste: 'Акт' } as const
+export interface KitchenMove {
+  id: string
+  at: string
+  day: Day
+  type: keyof typeof kitchenMoveTypes
+  ingredientId: string
+  /** + орлого, − зарлага */
+  qty: number
+  unitCost: number
+  orderId: string | null
+  reason: string | null
+  by: string
+}
+export const kitchenCountKinds = { day: 'Өдрийн эцэс', shift: 'Ээлж хүлээлцэх' } as const
+export interface KitchenCount {
+  id: string
+  at: string
+  day: Day
+  by: string
+  kind: keyof typeof kitchenCountKinds
+  lines: { ingredientId: string; book: number; counted: number }[]
+  acceptedBy: string | null
+  acceptedAt: string | null
+}
 
 export interface Supplier { id: string; name: string; phone: string }
 export const purchaseStatuses = { draft: 'Батлуулах', approved: 'Хүлээж буй', received: 'Хүлээн авсан', paid: 'Төлсөн', cancelled: 'Цуцалсан' } as const
@@ -107,6 +149,8 @@ export interface PurchaseOrder {
   qualityOk: boolean | null
   note: string | null
   paidBy: string | null
+  /** Доод үлдэгдлээс буухад программ өөрөө үүсгэсэн */
+  auto: boolean
 }
 
 export interface TempPoint { id: string; name: string; min: number | null; max: number; source: string }
@@ -189,6 +233,9 @@ export interface AppState {
   orders: ProductionOrder[]
   moves: StockMove[]
   counts: StockCount[]
+  kitchenSlips: KitchenSlip[]
+  kitchenMoves: KitchenMove[]
+  kitchenCounts: KitchenCount[]
   suppliers: Supplier[]
   purchases: PurchaseOrder[]
   tempPoints: TempPoint[]
