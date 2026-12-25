@@ -43,6 +43,10 @@ export function kitchenNeed(s: AppState, from: Day, until: Day) {
   for (const o of s.orders) if (o.status === 'planned' && o.day >= from && o.day <= until) {
     for (const n of o.norm) required.set(n.ingredientId, (required.get(n.ingredientId) ?? 0) + n.gross * o.portions)
   }
+  // Дутуу эхэлсэн хоолны орцыг нярав олготол жагсаалтад үлдээнэ
+  for (const o of s.orders) if (o.status === 'started' && o.day >= from && o.day <= until) {
+    for (const x of o.shortages) required.set(x.ingredientId, (required.get(x.ingredientId) ?? 0) + x.qty)
+  }
   const coming = new Map<string, number>()
   for (const x of s.kitchenSlips) if (x.status === 'sent') for (const l of x.lines) coming.set(l.ingredientId, (coming.get(l.ingredientId) ?? 0) + l.qty)
   return s.ingredients.flatMap((ingredient) => {
@@ -97,9 +101,39 @@ export const acceptSlip = (id: string, lines: readonly QtyLine[] | null, note: s
     `Гал тогоо хүлээн авав: ${rows.length} бараа${short ? `, ${short} дутуу` : ''}`)
 }
 
-/** Хоолны нормоор хасах (`portions` эерэг) эсвэл буцааж нэмэх (сөрөг) хөдөлгөөн */
+/** Хоолны нормд гал тогооны данс хүрэхгүй орц. Жигнэлтийн алдааг (10 г) тооцохгүй. */
+export const shortagesOf = (s: AppState, o: ProductionOrder) => o.norm.flatMap((n) => {
+  const qty = n.gross * o.portions - Math.max(0, kitchenLine(s, n.ingredientId).qty)
+  return qty > (s.ingredients.find((i) => i.id === n.ingredientId)?.unit === 'ш' ? 0.5 : 10) ? [{ ingredientId: n.ingredientId, qty }] : []
+})
+export interface StartInput { present: string[]; missing: string[]; note: string }
+/** Хоол эхлэхэд орцыг хасна. Дансаар дутуу орц бүрийг тогооч «бодитоор байгаа» эсвэл «байхгүй» гэж хэлсэн байна. */
+export function takeForOrder(s: AppState, c: Ctx, o: ProductionOrder, f: StartInput) {
+  const short = shortagesOf(s, o)
+  const waiting = s.kitchenSlips.some((x) => x.status === 'sent' && x.lines.some((l) => short.some((y) => y.ingredientId === l.ingredientId)))
+  if (waiting) fail('Дутуу орц агуулахаас ирсэн байна. Эхлээд хүлээж авна уу')
+  if (short.some((x) => f.present.includes(x.ingredientId) === f.missing.includes(x.ingredientId))) fail('Дутуу орц бүрийг гал тогоонд байгаа эсэхийг тэмдэглэнэ үү')
+  const shortages = short.filter((x) => f.missing.includes(x.ingredientId))
+  if (shortages.length && !f.note.trim()) fail('Дутууг яаж шийдсэнээ бичнэ үү')
+  const moves = o.norm.flatMap((n) => {
+    const line = kitchenLine(s, n.ingredientId), want = n.gross * o.portions
+    const base = { ingredientId: n.ingredientId, unitCost: line.avgCost || n.price }
+    const gone = shortages.some((x) => x.ingredientId === n.ingredientId)
+    // Байхгүй орцыг зарцуулсан гэж бүртгэхгүй: байгаа хэмжээг л хасна
+    const used = gone ? Math.max(0, line.qty) : want
+    // Өмнөхөөс үлдсэн нь бодитоор байсан: дансыг эхлээд гүйцээнэ
+    const found = gone ? 0 : want - line.qty
+    return [
+      ...(found > EPS ? [kitchenMove(c, { ...base, type: 'count', qty: found, reason: 'Өмнөхөөс үлдсэн, бодитоор байсан' })] : []),
+      ...(used > EPS ? [kitchenMove(c, { ...base, type: 'use', qty: -used, orderId: o.id })] : []),
+    ]
+  })
+  return { moves, shortages, shortNote: shortages.length ? f.note.trim() : null }
+}
+
+/** Төлөвлөснөөс олон (эерэг), цөөн (сөрөг) порц хийсний засвар. Байхгүй байсан орцод хамаарахгүй. */
 export const useNorm = (s: AppState, c: Ctx, o: ProductionOrder, portions: number): KitchenMove[] =>
-  portions === 0 ? [] : o.norm.map((n) => kitchenMove(c, { type: 'use', ingredientId: n.ingredientId, qty: -n.gross * portions, unitCost: kitchenLine(s, n.ingredientId).avgCost || n.price, orderId: o.id }))
+  portions === 0 ? [] : o.norm.filter((n) => !o.shortages.some((x) => x.ingredientId === n.ingredientId)).map((n) => kitchenMove(c, { type: 'use', ingredientId: n.ingredientId, qty: -n.gross * portions, unitCost: kitchenLine(s, n.ingredientId).avgCost || n.price, orderId: o.id }))
 
 export const kitchenWriteOff = (ingredientId: string, qty: number, reason: string): Command => (s, c) => {
   require(s, c, 'production', 'edit')

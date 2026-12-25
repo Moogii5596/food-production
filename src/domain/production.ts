@@ -1,6 +1,6 @@
 import { can, log, require } from './access'
 import { fail, need, nonNegative } from './errors'
-import { useNorm } from './kitchen'
+import { takeForOrder, useNorm, type StartInput } from './kitchen'
 import type { AppState, Command, Ctx, ProductionOrder, ServeKind } from './types'
 
 /** Олгох хэм. Эх: MNS 4946:2019, 11.4; А/406, 8.3, 8.4. Зөрсөн газар хатууг нь авав. */
@@ -36,14 +36,15 @@ export const assignOrder = (id: string, employeeId: string | null): Command => (
   if (employeeId && !can(s, employeeId, 'production', 'edit')) fail('Энэ ажилтан үйлдвэрлэлд ажиллах эрхгүй')
   return log(putOrder(s, { ...o, assigneeId: employeeId }), c, `Даалгавар ${label(s, o)}: хариуцагч ${employeeId ? 'оноов' : 'хасав'}`)
 }
-export const startOrder = (id: string): Command => (s, c) => {
+export const startOrder = (id: string, f: StartInput): Command => (s, c) => {
   const o = findOrder(s, id)
   requireOwn(s, c, o)
   if (o.status !== 'planned') fail('Даалгавар аль хэдийн эхэлсэн эсвэл дууссан')
   if (!o.assigneeId) fail('Эхлээд хариуцагч онооно уу')
   if (o.day > c.today) fail('Ирээдүйн даалгаврыг эхлүүлэхгүй')
-  // Хоол эхлэхэд орц нормоор гал тогооноос хасагдана
-  return log(putOrder({ ...s, kitchenMoves: [...s.kitchenMoves, ...useNorm(s, c, o, o.portions)] }, { ...o, status: 'started' }), c, `Даалгавар ${label(s, o)}: эхлэв`)
+  const { moves, shortages, shortNote } = takeForOrder(s, c, o, f)
+  return log(putOrder({ ...s, kitchenMoves: [...s.kitchenMoves, ...moves] }, { ...o, status: 'started', shortages, shortNote }), c,
+    `Даалгавар ${label(s, o)}: эхлэв${shortages.length ? `, ${shortages.length} орц дутуу: ${shortNote}` : ''}`)
 }
 export interface FinishInput { made: number; served: number; wasteReason: string; serveTemp: number; tempAction: string }
 /** Хийсэн − гарсан = хаясан. Халуун хоолны үлдэгдлийг хонуулахгүй (А/406, 8.8). */

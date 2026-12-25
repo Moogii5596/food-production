@@ -6,10 +6,10 @@ import * as facility from '../src/domain/facility'
 import * as hygiene from '../src/domain/hygiene'
 import * as kitchen from '../src/domain/kitchen'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
-import { assignOrder, finishOrder, startOrder } from '../src/domain/production'
+import { assignOrder, finishOrder, startOrder as start } from '../src/domain/production'
 import { approvePurchase, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
-import { normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
+import { alerts, normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../src/domain/selfcheck'
 import { addEmployee, dismissEmployee, editEmployee, putPosition, recordHours, rehire, setShift } from '../src/domain/staffing'
 import { receiptMove, recordCount, setStockLevels, stockLine, writeOff } from '../src/domain/stock'
@@ -34,6 +34,8 @@ const withStock = (s: AppState, qty: number, expiry: string | null = null, cost 
   ({ ...s, moves: [...s.moves, receiptMove(ctx(who.keeper), 'a', qty, cost, expiry, null)] })
 const planned = (s = small(), portions = 100) =>
   run(run(s, who.chef, saveMenuItem(DAY, { id: 'm1', day: DAY, meal: 'Өдөр', recipeId: 'TK-001', portions })), who.manager, approveMenu(DAY))
+/** Дутууг «бодитоор байгаа» гэж хариулж эхлүүлнэ */
+const startOrder = (id: string): Command => (s, c) => start(id, { present: kitchen.shortagesOf(s, s.orders.find((o) => o.id === id)!).map((x) => x.ingredientId), missing: [], note: '' })(s, c)
 const finish = { made: 100, served: 90, wasteReason: 'Хүн цөөн ирсэн', serveTemp: 70, tempAction: '' }
 
 it('Даваа гараг 0', () => expect(weekday(DAY)).toBe(0))
@@ -134,6 +136,31 @@ describe('үйлдвэрлэл, агуулах', () => {
     const cancelled = run(s, who.keeper, kitchen.cancelSlip(id))
     expect(stockLine(cancelled, 'a').qty).toBe(10000)
     expect(() => take(cancelled)).toThrow('цуцалсан')
+  })
+  it('дансаар дутуу: тогооч өөрөө шийднэ; байгаа бол үлдэгдэл засагдаж, байхгүй бол няравын жагсаалтад үлдэнэ', () => {
+    let s = run(withStock(planned(), 20000), who.keeper, give(6000))
+    const id = s.orders[0]!.id
+    s = run(s, who.lead, assignOrder(id, who.cook))
+    expect(() => run(s, who.cook, start(id, { present: ['a'], missing: [], note: '' }))).toThrow('хүлээж авна уу')
+    s = take(s)
+    expect(kitchen.shortagesOf(s, s.orders[0]!)).toEqual([{ ingredientId: 'a', qty: 4000 }])
+    expect(() => run(s, who.cook, start(id, { present: [], missing: [], note: '' }))).toThrow('тэмдэглэнэ')
+    expect(() => run(s, who.cook, start(id, { present: [], missing: ['a'], note: ' ' }))).toThrow('шийдсэнээ')
+
+    const there = run(s, who.cook, start(id, { present: ['a'], missing: [], note: '' }), finishOrder(id, finish))
+    expect(kitchen.kitchenLine(there, 'a').qty).toBe(0)
+    expect(there.kitchenMoves.slice(-2).map((m) => [m.type, m.qty])).toEqual([['count', 4000], ['use', -10000]])
+    expect(normVsActual(there, DAY, DAY).lines[0]).toMatchObject({ norm: 10000, actual: 6000 })
+
+    let gone = run(s, who.cook, start(id, { present: [], missing: ['a'], note: 'Тахиагаар орлуулсан' }))
+    expect(gone.orders[0]).toMatchObject({ shortages: [{ ingredientId: 'a', qty: 4000 }], shortNote: 'Тахиагаар орлуулсан' })
+    expect(kitchen.kitchenLine(gone, 'a').qty).toBe(0)
+    expect(kitchen.kitchenNeed(gone, DAY, DAY)[0]!.give).toBe(4000)
+    const seen = redactState(gone, redactor(gone, who.keeper))
+    expect(seen.orders[0]!.shortNote).toBeNull()
+    expect(alerts(seen, DAY).some((x) => x.module === 'stock' && x.text === 'Гал тогоонд дутсан: Мах')).toBe(true)
+    gone = take(run(gone, who.keeper, give(4000)))
+    expect(kitchen.kitchenNeed(gone, DAY, DAY)[0]!.give).toBe(0)
   })
   it('ээлж: тоолсон хүн биш, дараагийн хүн хүлээж авна', () => {
     let s = take(run(withStock(small(), 5000), who.keeper, give(1000)))

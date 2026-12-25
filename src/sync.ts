@@ -72,7 +72,7 @@ export function redactor(s: AppState, userId: string) {
     if (!dishes) {
       if (name === 'menu_plans' || name === 'recipes') return null
       // Аль хоол, хэдэн порц гэдгийг нууж, орцын нийт хэмжээг л үлдээнэ
-      if (name === 'production_orders') row = { ...row, menuItemId: '', recipeId: '', version: 0, portions: 1, normCost: 0, made: null, served: null, wasteReason: null, norm: (row.norm as Row[]).map((n) => ({ ...n, gross: (n.gross as number) * (row.portions as number) })) }
+      if (name === 'production_orders') row = { ...row, menuItemId: '', recipeId: '', version: 0, portions: 1, normCost: 0, made: null, served: null, wasteReason: null, shortNote: null, norm: (row.norm as Row[]).map((n) => ({ ...n, gross: (n.gross as number) * (row.portions as number) })) }
       if (name === 'kitchen_moves') row = { ...row, orderId: null }
     } else if (name === 'recipes' && !method) row = { ...row, method: '', items: items ? row.items : [] }
     if (!staff) {

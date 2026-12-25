@@ -57,7 +57,7 @@ export const approveMenu = (week: Day): Command => (s, c) => {
       id: c.id(), menuItemId: i.id, day: i.day, meal: i.meal, recipeId: r.id, version: r.version, portions: i.portions,
       norm: cost.lines.map((l) => ({ ingredientId: l.ingredient.id, gross: l.gross, price: l.ingredient.pricePerBase })),
       normCost: cost.total, assigneeId: null, status: 'planned', made: null, served: null, wasteReason: null,
-      serveTemp: null, tempAction: null, doneBy: null,
+      serveTemp: null, tempAction: null, doneBy: null, shortages: [], shortNote: null,
     }
   })
   const next = put({ ...s, orders: [...s.orders, ...orders] }, { ...m, status: 'approved', approvedBy: c.userId })

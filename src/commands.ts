@@ -70,7 +70,7 @@ const table = {
   approveMenu: cmd(menu.approveMenu, day),
   reopenMenu: cmd(menu.reopenMenu, day),
   assignOrder: cmd(production.assignOrder, id, maybe(id)),
-  startOrder: cmd(production.startOrder, id),
+  startOrder: cmd(production.startOrder, id, obj({ present: list(id), missing: list(id), note: text(300) })),
   finishOrder: cmd(production.finishOrder, id, obj({ made: num, served: num, wasteReason: text(), serveTemp: num, tempAction: text(500) })),
   // Үлдэгдэл бууж болох команд бүр автомат захиалгыг шалгана
   setStockLevels: cmd(purchasing.thenOrder(stock.setStockLevels), id, obj({ min: num, max: num, supplierId: maybe(id) })),

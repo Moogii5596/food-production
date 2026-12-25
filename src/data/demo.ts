@@ -129,7 +129,7 @@ export function demoState(today: Day): AppState {
       const cook = cooks[(wd + (evening ? 3 : 0)) % cooks.length]!
       at(day, 6, user.chef, production.assignOrder(o.id, cook))
       if (day === today && evening) continue
-      at(day, evening ? 15 : 8, cook, production.startOrder(o.id))
+      at(day, evening ? 15 : 8, cook, production.startOrder(o.id, { present: kitchen.shortagesOf(s, o).map((x) => x.ingredientId), missing: [], note: '' }))
       if (day === today) continue
       const served = o.portions - Math.floor(rnd() * 13)
       const soup = production.recipeOf(s, o).serve === 'soup'

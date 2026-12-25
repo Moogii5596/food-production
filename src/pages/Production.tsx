@@ -4,13 +4,13 @@ import { can } from '../domain/access'
 import { addDays, dayNames, isDay, weekday } from '../domain/dates'
 import { sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
-import { kitchenLine } from '../domain/kitchen'
+import { kitchenLine, shortagesOf } from '../domain/kitchen'
 import { recipeOf, serveLimits, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
 import { meals, type AppState, type ProductionOrder } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { Empty, Err, Field, Meter, Num, num, personName, Table, Tag } from '../ui'
+import { Chips, ingredientName, Modal, Empty, Err, Field, Meter, Num, num, personName, Table, Tag } from '../ui'
 
 export const orderTag = (o: ProductionOrder) =>
   o.status === 'done' ? <Tag tone="good">✓ Дууссан</Tag> : o.status === 'started' ? <Tag tone="warn">Хийж байна</Tag> : o.status === 'cancelled' ? <Tag>Цуцалсан</Tag> : <Tag>Хүлээж буй</Tag>
@@ -31,13 +31,10 @@ function Assign({ o }: { o: ProductionOrder }) {
   return <><Field label="Хариуцагч"><select value={o.assigneeId ?? ''} onChange={(e) => act(assignOrder(o.id, e.target.value || null))}><option value="">Сонгох</option>{people.map((e) => <option key={e.id} value={e.id}>{fullName(e)}</option>)}</select></Field><Err>{error}</Err></>
 }
 
-/** Энэ хоолны орц гал тогоонд бий */
-const enough = (s: AppState, o: ProductionOrder) => o.norm.every((n) => kitchenLine(s, n.ingredientId).qty + 10 >= n.gross * o.portions)
-
 /** Нэг хоолны явц: дутуу алхам нь дараагийн ажил */
 function Steps({ s, o }: { s: AppState; o: ProductionOrder }) {
   const steps: [string, boolean][] = [
-    ['Хариуцагч', !!o.assigneeId], ['Орц', o.status !== 'planned' || enough(s, o)], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
+    ['Хариуцагч', !!o.assigneeId], ['Орц', o.status !== 'planned' || !shortagesOf(s, o).length], ['Эхэлсэн', o.status === 'started' || o.status === 'done'],
     ['Дууссан', o.status === 'done'], ['Дээж', s.samples.some((x) => x.orderId === o.id)],
   ]
   return <ol className="steps">{steps.map(([name, ok]) => <li key={name} className={ok ? 'done' : ''}><span aria-hidden="true">{ok ? '✓' : ''}</span>{name}<span className="sr">{ok ? ': болсон' : ': болоогүй'}</span></li>)}</ol>
@@ -70,6 +67,9 @@ function DayPage({ day }: { day: string }) {
 function OrderPage({ o }: { o: ProductionOrder }) {
   const { s, today, allow } = useStore()
   const { error, act } = useRun()
+  const [starting, setStarting] = useState(false)
+  const short = o.status === 'planned' ? shortagesOf(s, o) : []
+  const waiting = s.kitchenSlips.some((x) => x.status === 'sent' && x.lines.some((l) => short.some((y) => y.ingredientId === l.ingredientId)))
   const r = recipeOf(s, o)
   const sample = s.samples.find((x) => x.orderId === o.id)
   return (
@@ -81,12 +81,15 @@ function OrderPage({ o }: { o: ProductionOrder }) {
       <div className="panel"><Assign o={o} />
         <Err>{error}</Err>
         <div className="actions">
-          {o.status === 'planned' && allow('production', 'edit') && <button className="primary" onClick={() => act(startOrder(o.id))}>Эхлүүлэх</button>}
+          {o.status === 'planned' && allow('production', 'edit') && (waiting ? <a className="button primary" href="#kitchen">Ирсэн барааг хүлээж авах</a>
+            : <button className="primary" onClick={() => (short.length ? setStarting(true) : act(startOrder(o.id, { present: [], missing: [], note: '' })))}>Эхлүүлэх</button>)}
           {!sample && (o.status === 'started' || o.status === 'done') && o.day >= addDays(today, -1) && allow('hygiene', 'edit') && <button onClick={() => act(takeSample(o.id, sampleRule.grams))}>Дээж авсан ({sampleRule.grams} г)</button>}
           {sample && <Tag tone="good">✓ Дээж авсан, {sample.keepUntil} хүртэл</Tag>}
           <button onClick={() => window.print()}>Хэвлэх</button>
         </div>
-        {o.status === 'planned' && !enough(s, o) && <p className="note">Гал тогоонд орц дутуу байна. {s.kitchenSlips.some((x) => x.status === 'sent') ? <a href="#kitchen">Агуулахаас ирснийг хүлээж авах</a> : 'Нярав олгоогүй.'}</p>}
+        {short.length > 0 && <p className="note">{waiting ? 'Дутуу орц агуулахаас ирсэн, хүлээж аваагүй байна.' : `Дансаар ${short.length} орц дутуу. Өмнөхөөс үлдсэн нь бодитоор байвал эхлүүлж болно.`}</p>}
+        {o.shortages.length > 0 && <p className="note">Дутуу байсан: {o.shortages.map((x) => `${ingredientName(s, x.ingredientId)} ${quantity(x.qty, s.ingredients.find((i) => i.id === x.ingredientId)!.unit)}`).join(', ')}. {o.shortNote}</p>}
+        {starting && <Modal title="Дутуу орц гал тогоонд байгаа юу?" onClose={() => setStarting(false)}><StartShort o={o} onClose={() => setStarting(false)} /></Modal>}
       </div>
       {o.status === 'started' && allow('production', 'edit') && <Finish o={o} />}
       {o.status === 'done' && (
@@ -102,7 +105,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
         <h2>Орц, {o.portions} порцод</h2>
         <Table head={['Орц', 'Нормоор', ...(o.status === 'planned' ? ['Гал тогоонд'] : [])]} rows={o.norm.map((n) => {
           const i = s.ingredients.find((x) => x.id === n.ingredientId)!, want = n.gross * o.portions, have = kitchenLine(s, i.id).qty
-          return { key: i.id, cells: [i.name, <b>{quantity(want, i.unit)}</b>, ...(o.status === 'planned' ? [<>{have + 10 < want && <Tag tone="warn">дутуу</Tag>} {quantity(have, i.unit)}</>] : [])] }
+          return { key: i.id, cells: [i.name, <b>{quantity(want, i.unit)}</b>, ...(o.status === 'planned' ? [<>{short.some((x) => x.ingredientId === i.id) && <Tag tone="warn">дутуу</Tag>} {quantity(have, i.unit)}</>] : [])] }
         })} />
       </section>
       <section><h2>Хийх дараалал</h2><div className="panel">
@@ -110,6 +113,28 @@ function OrderPage({ o }: { o: ProductionOrder }) {
         <p className="pre">{r.method || 'Картад хийх арга бичээгүй байна.'}</p>
       </div></section>
     </>
+  )
+}
+
+/** Данс дутуу ч бодитоор байж болно: тогооч өөрөө хараад шийднэ */
+function StartShort({ o, onClose }: { o: ProductionOrder; onClose: () => void }) {
+  const { s } = useStore()
+  const { error, act } = useRun()
+  const [answer, setAnswer] = useState<Record<string, 'present' | 'missing'>>({})
+  const [note, setNote] = useState('')
+  const short = shortagesOf(s, o)
+  const pick = (a: 'present' | 'missing') => short.filter((x) => answer[x.ingredientId] === a).map((x) => x.ingredientId)
+  const missing = pick('missing')
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); act(startOrder(o.id, { present: pick('present'), missing, note }), onClose) }}>
+      {short.length > 1 && <p><button type="button" onClick={() => setAnswer(Object.fromEntries(short.map((x) => [x.ingredientId, 'present'])))}>Бүгд байгаа</button></p>}
+      <ul className="list">{short.map((x) => { const i = s.ingredients.find((y) => y.id === x.ingredientId)!; return <li key={i.id}><div><span><b>{i.name}</b><small>дансаар {quantity(x.qty, i.unit)} дутуу</small></span>
+        <Chips label={`${i.name}: байгаа эсэх`} value={answer[i.id] ?? ''} onChange={(v) => { if (v) setAnswer({ ...answer, [i.id]: v }) }} items={[['present', 'Байгаа'], ['missing', 'Байхгүй']] as ['' | 'present' | 'missing', string][]} /></div></li> })}</ul>
+      {missing.length > 0 && <Field label="Байхгүйг яаж шийдсэн бэ?"><input value={note} maxLength={300} placeholder="Жишээ: байцааг луувангаар орлуулсан" onChange={(e) => setNote(e.target.value)} /></Field>}
+      <p className="muted">«Байгаа» бол үлдэгдэл засагдана. «Байхгүй» бол няравт мэдэгдэнэ.</p>
+      <Err>{error}</Err>
+      <div className="actions"><button className="primary">Эхлүүлэх</button><button type="button" onClick={onClose}>Болих</button></div>
+    </form>
   )
 }
 

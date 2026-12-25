@@ -2,7 +2,7 @@ import { baseSize } from './costing'
 import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
 import { duties, dutyStatus, tempChecksPerDay } from './hygiene'
 import { equipmentStatus, supplyStatus } from './facility'
-import { openHandover } from './kitchen'
+import { kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
 import { recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
@@ -162,6 +162,11 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (n(sent)) add('high', 'production', '#kitchen', `Агуулахаас ${sent.reduce((k, x) => k + n(x.lines), 0)} бараа ирсэн, хүлээж авна`)
   const forgotten = sent.filter((x) => x.day < today)
   if (n(forgotten)) add('high', 'stock', '#stock-give', `${n(forgotten)} олголтыг гал тогоо хүлээж аваагүй`)
+  const short = s.orders.filter((o) => o.status === 'started' && o.shortages.length)
+  const name = (id: string) => s.ingredients.find((i) => i.id === id)?.name
+  if (n(short)) add('mid', 'production', `#production-${short[0]!.id}`, `${n(short)} хоол дутуу орцтой эхэлсэн: ${[...new Set(short.flatMap((o) => o.shortages.map((x) => name(x.ingredientId))))].join(', ')}`)
+  const lacking = kitchenNeed(s, today, today).filter((x) => x.give && short.some((o) => o.shortages.some((y) => y.ingredientId === x.ingredient.id)))
+  if (n(lacking)) add('high', 'stock', '#stock-give', `Гал тогоонд дутсан: ${lacking.map((x) => x.ingredient.name).join(', ')}`)
   if (openHandover(s)) add('mid', 'production', '#kitchen', 'Ээлжийн тооллогыг дараагийн ээлж хүлээж аваагүй')
   const cooked = s.orders.filter((o) => o.status === 'done' && o.day < today).reduce((m, o) => (o.day > m ? o.day : m), '')
   if (cooked && !s.kitchenCounts.some((x) => x.day >= cooked)) add('mid', 'production', '#kitchen-count', `Гал тогооны ${cooked}-ны тооллого хийгээгүй`)

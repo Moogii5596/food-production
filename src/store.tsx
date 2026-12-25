@@ -15,7 +15,7 @@ const defaultUser = 'demo-2'
 function load(today: Day): AppState {
   try {
     const s = JSON.parse(localStorage.getItem(stateKey) ?? 'null') as AppState | null
-    if (s?.schema === 3 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
+    if (s?.schema === 4 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
   } catch { /* эвдэрсэн хадгалалт: demo-оор эхэлнэ */ }
   return demoState(today)
 }

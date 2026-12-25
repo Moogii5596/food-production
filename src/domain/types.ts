@@ -72,6 +72,10 @@ export interface ProductionOrder {
   serveTemp: number | null
   tempAction: string | null
   doneBy: string | null
+  /** Эхлэхэд гал тогоонд үнэхээр байгаагүй орц, орцын нэгжээр */
+  shortages: { ingredientId: string; qty: number }[]
+  /** Дутууг яаж шийдсэн */
+  shortNote: string | null
 }
 
 export const moveTypes = { receipt: 'Орлого', issue: 'Олголт', return: 'Буцаалт', count: 'Тооллого', waste: 'Акт, хаягдал' } as const
