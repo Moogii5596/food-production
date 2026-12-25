@@ -108,6 +108,7 @@ export function rehireEmployee<S extends StaffState>(state: S, oldId: string, ne
   const old = find(state, oldId)
   if (old.status !== 'TERMINATED') fail('Ажлаас гараагүй байна')
   if (!lifecycleActions(old, state.employees).rehire) fail('Энэ хүнийг аль хэдийн дахин ажилд авсан')
+  if (state.employees.some((x) => x.id === newId)) fail('Шинэ бүртгэлийн дугаар давхцаж байна')
   const position = state.positions.find((p) => p.id === old.positionId)
   if (!position?.isActive) fail(`«${position?.name ?? ''}» албан тушаал идэвхгүй. Эхлээд идэвхжүүлнэ үү`)
   const e: Employee = {

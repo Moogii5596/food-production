@@ -2,7 +2,7 @@
 import { log, require } from './access'
 import type { Day } from './dates'
 import { fail, need, nonNegative, positive } from './errors'
-import { cleanLines, move, stockLine, usableQty, type QtyLine } from './stock'
+import { cleanLines, move, stockLine, usableQty, wholeQty, type QtyLine } from './stock'
 import type { AppState, Command, Ctx, KitchenCount, KitchenMove, KitchenSlip, ProductionOrder } from './types'
 
 const EPS = 1e-6
@@ -15,7 +15,8 @@ export function kitchenOf(moves: readonly KitchenMove[]): Map<string, KitchenLin
   const out = new Map<string, KitchenLine>()
   for (const m of moves) {
     const line = out.get(m.ingredientId) ?? { qty: 0, avgCost: 0 }
-    if (m.type === 'receipt') {
+    // Нэмэгдсэн бүх хэмжээ үнэтэйгээ орно: «байгаа», тооллого, цөөн порцын засвар ч мөн
+    if (m.qty > 0) {
       const had = Math.max(0, line.qty)
       line.avgCost = (had * line.avgCost + m.qty * m.unitCost) / (had + m.qty)
     }
@@ -106,6 +107,9 @@ export const shortagesOf = (s: AppState, o: ProductionOrder) => o.norm.flatMap((
   const qty = n.gross * o.portions - Math.max(0, kitchenLine(s, n.ingredientId).qty)
   return qty > (s.ingredients.find((i) => i.id === n.ingredientId)?.unit === 'ш' ? 0.5 : 10) ? [{ ingredientId: n.ingredientId, qty }] : []
 })
+/** «Байгаа» гэж хэлэхэд дансыг гүйцээсэн хөдөлгөөн. Хоолны өртгөөс хасагдахгүй. */
+const foundReason = 'Өмнөхөөс үлдсэн, бодитоор байсан'
+export const isFound = (m: KitchenMove) => m.type === 'count' && m.reason === foundReason
 export interface StartInput { present: string[]; missing: string[]; note: string }
 /** Хоол эхлэхэд орцыг хасна. Дансаар дутуу орц бүрийг тогооч «бодитоор байгаа» эсвэл «байхгүй» гэж хэлсэн байна. */
 export function takeForOrder(s: AppState, c: Ctx, o: ProductionOrder, f: StartInput) {
@@ -124,7 +128,7 @@ export function takeForOrder(s: AppState, c: Ctx, o: ProductionOrder, f: StartIn
     // Өмнөхөөс үлдсэн нь бодитоор байсан: дансыг эхлээд гүйцээнэ
     const found = gone ? 0 : want - line.qty
     return [
-      ...(found > EPS ? [kitchenMove(c, { ...base, type: 'count', qty: found, reason: 'Өмнөхөөс үлдсэн, бодитоор байсан' })] : []),
+      ...(found > EPS ? [kitchenMove(c, { ...base, type: 'count', qty: found, reason: foundReason })] : []),
       ...(used > EPS ? [kitchenMove(c, { ...base, type: 'use', qty: -used, orderId: o.id })] : []),
     ]
   })
@@ -139,15 +143,15 @@ export const kitchenWriteOff = (ingredientId: string, qty: number, reason: strin
   require(s, c, 'production', 'edit')
   positive(qty, 'Хэмжээ')
   if (!reason.trim()) fail('Шалтгаан бичнэ үү')
-  const line = kitchenLine(s, ingredientId)
-  if (qty > line.qty + EPS) fail('Гал тогооны үлдэгдлээс их байна')
-  const m = kitchenMove(c, { type: 'waste', ingredientId, qty: -qty, unitCost: line.avgCost, reason: reason.trim() })
+  const line = kitchenLine(s, ingredientId), out = wholeQty(s, ingredientId, qty, line.qty)
+  if (out > line.qty + EPS) fail('Гал тогооны үлдэгдлээс их байна')
+  const m = kitchenMove(c, { type: 'waste', ingredientId, qty: -out, unitCost: line.avgCost, reason: reason.trim() })
   return log({ ...s, kitchenMoves: [...s.kitchenMoves, m] }, c, `Гал тогооны акт: «${nameOf(s, ingredientId)}», ${reason.trim()}`)
 }
 /** Илүүдсэнийг нярав агуулахад буцааж авна */
 export const returnToStock = (lines: readonly QtyLine[]): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
-  const rows = cleanLines(lines)
+  const rows = cleanLines(lines).map((l) => ({ ...l, qty: wholeQty(s, l.ingredientId, l.qty, kitchenLine(s, l.ingredientId).qty) }))
   for (const l of rows) if (l.qty > kitchenLine(s, l.ingredientId).qty + EPS) fail(`«${nameOf(s, l.ingredientId)}»: гал тогоонд байгаагаас их байна`)
   const last = (id: string) => [...s.kitchenSlips].reverse().flatMap((x) => (x.status === 'received' ? x.lines : [])).find((l) => l.ingredientId === id)?.expiry ?? null
   const cost = (id: string) => kitchenLine(s, id).avgCost

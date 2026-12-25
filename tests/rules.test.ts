@@ -11,11 +11,12 @@ import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
 import { assignOrder, checkQuality, finishOrder, qualityOf, startOrder as start } from '../src/domain/production'
 import { approvePurchase, autoOrder, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
-import { alerts, dayResult, normVsActual, dailyCost, wasteReport } from '../src/domain/reports'
+import { alerts, dayResult, hygieneReport, normVsActual, dailyCost, planVsMade, summary, wasteReport } from '../src/domain/reports'
 import { checkQuestions, checkScore, checkSections } from '../src/domain/selfcheck'
 import { addEmployee, dismissEmployee, editEmployee, putPosition, recordHours, rehire, setShift } from '../src/domain/staffing'
 import { receiptMove, recordCount, setStockLevels, stockLine, writeOff } from '../src/domain/stock'
 import { setReserveDays, stockLevels } from '../src/domain/reserve'
+import { quantity } from '../src/format'
 import { redactor, redactState } from '../src/sync'
 import type { Ctx, Answer, AppState, Command, Recipe } from '../src/domain/types'
 
@@ -278,6 +279,80 @@ describe('үйлдвэрлэл, агуулах', () => {
   })
 })
 
+describe('илэрсэн алдаа дахихгүй', () => {
+  const begin = (s = withStock(planned(), 20000)) => run(run(s, who.lead, assignOrder(s.orders[0]!.id, who.cook)), who.cook, startOrder(s.orders[0]!.id))
+  const give = (s: AppState, qty: number) => { const x = run(s, who.keeper, kitchen.sendToKitchen([{ ingredientId: 'a', qty }])); return run(x, who.lead, kitchen.acceptSlip(x.kitchenSlips.at(-1)!.id, null, '')) }
+  it('#1 «байгаа» орцын үнэ хоолны өртөгт орно', () => {
+    let s = begin()
+    s = run(s, who.cook, finishOrder(s.orders[0]!.id, finish))
+    // 10 кг × 10,000 ₮ × 1.03
+    expect(dailyCost(s, DAY, DAY)[0]!.cost).toBeCloseTo(103000)
+    expect(summary(s, DAY, DAY, DAY).cost).toBeCloseTo(103000)
+  })
+  it('#2 «байгаа», тооллогоор нэмэгдсэн орц гал тогоо, агуулахын дундаж үнийг буулгахгүй', () => {
+    let s = begin()
+    s = run(s, who.cook, finishOrder(s.orders[0]!.id, { ...finish, made: 50, served: 50, wasteReason: '' }))
+    expect(kitchen.kitchenLine(s, 'a')).toEqual({ qty: 5000, avgCost: 10000 })
+    expect(kitchen.kitchenLine(give(s, 5000), 'a').avgCost).toBeCloseTo(10000)
+    expect(stockLine(run(s, who.keeper, kitchen.returnToStock([{ ingredientId: 'a', qty: 5000 }])), 'a').avgCost).toBeCloseTo(10000)
+    expect(kitchen.kitchenLine(run(small(), who.cook, kitchen.countKitchen([{ ingredientId: 'a', qty: 100 }])), 'a').avgCost).toBe(10000)
+  })
+  it('#3 порц гараагүй өдрийн алдагдал нийт өртөгт орно', () => {
+    const s = run(give(withStock(small(), 20000), 5000), who.cook, kitchen.kitchenGone('a'))
+    expect(dailyCost(s, DAY, DAY)).toMatchObject([{ served: 0, perPortion: null }])
+    expect(summary(s, DAY, DAY, DAY).cost).toBeCloseTo(51500)
+    expect(dayResult(s, DAY).cost).toBeCloseTo(51500)
+    expect(dailyCost(small(), DAY, DAY)).toEqual([])
+  })
+  it('#4 харагдсан хэмжээг бичихэд бүтнээр актлагдана', () => {
+    for (const q of [1234, 1236, 1236.4, 999.96]) {
+      const shown = quantity(q, 'г'), typed = parseFloat(shown.replace(',', '')) * (shown.endsWith('кг') ? 1000 : 1)
+      expect(stockLine(run(withStock(small(), q), who.keeper, writeOff('a', typed, 'Гэмтсэн')), 'a')).toMatchObject({ qty: 0, lots: [] })
+      expect(kitchen.kitchenLine(run(give(withStock(small(), q), q), who.cook, kitchen.kitchenWriteOff('a', typed, 'Гэмтсэн')), 'a').qty).toBe(0)
+    }
+    expect(() => run(withStock(small(), 1236), who.keeper, writeOff('a', 1240, 'Гэмтсэн'))).toThrow('их байна')
+  })
+  it('#6 үйлдвэрлэлийн эрхгүй болсон хүний эхлээгүй хоол чөлөөлөгдөнө', () => {
+    const s0 = planned(), s = run(s0, who.lead, assignOrder(s0.orders[0]!.id, who.cook))
+    const e = s.employees.find((x) => x.id === who.cook)!
+    const edit = (f: object) => run(s, who.manager, editEmployee(who.cook, { employeeCode: e.employeeCode, lastName: '', firstName: 'А', positionId: e.positionId, phone: '', extraPhones: '', email: e.email ?? '', status: 'ACTIVE', ...f }))
+    expect(edit({}).orders[0]!.assigneeId).toBe(who.cook)
+    expect(edit({ positionId: 'storekeeper' }).orders[0]!.assigneeId).toBeNull()
+    const off = edit({ status: 'INACTIVE' })
+    expect(off.orders[0]!.assigneeId).toBeNull()
+    expect(alerts(off, DAY).some((x) => x.text.includes('хариуцагчгүй'))).toBe(true)
+  })
+  it('#7 эрүүл ахуйн хувь няравт ижил', () => {
+    let s = begin()
+    const id = s.orders[0]!.id
+    s = run(run(s, who.lead, checkQuality(id, true, 'Сайн')), who.cook, finishOrder(id, finish))
+    expect(hygieneReport(redactState(s, redactor(s, who.keeper)), DAY, DAY, DAY)).toEqual(hygieneReport(s, DAY, DAY, DAY))
+  })
+  it('#8 дахин авахад байгаа бүртгэлийн дугаар давхцахгүй', () => {
+    const s = run(small(), who.manager, dismissEmployee(who.cook, { date: DAY, reason: 'RESIGNED', note: '' }))
+    expect(() => run(s, who.manager, rehire(who.cook, who.manager, ''))).toThrow('давхцаж')
+  })
+  it('#9 хариуцагч эхэлсэн хоолоо өөрөө шилжүүлэхгүй; өөр ахлах болно', () => {
+    let s = withStock(planned(), 20000)
+    const id = s.orders[0]!.id
+    s = run(s, who.lead, assignOrder(id, who.lead), startOrder(id))
+    expect(() => run(s, who.lead, assignOrder(id, who.cook))).toThrow('шилжүүлэхгүй')
+    expect(() => run(s, who.lead, assignOrder(id, null))).toThrow('шилжүүлэхгүй')
+    expect(run(s, who.chef, assignOrder(id, who.cook)).orders[0]!.assigneeId).toBe(who.cook)
+  })
+  it('#10 хаасан өдрийн цэсийг дахин батлахад порц давхар тоологдохгүй', () => {
+    const close = (s: AppState) => run(s, who.lead, day.openDay(yes('open'), 'дахин'), day.closeDay(yes('close'), 'Хий тасарсан'))
+    const again = run(close(planned()), who.manager, reopenMenu(DAY), approveMenu(DAY))
+    expect([dayResult(again, DAY).planned, summary(again, DAY, DAY, DAY).planned]).toEqual([100, 100])
+    expect(dayResult(close(again), DAY).planned).toBe(100)
+  })
+  it('#11 тайлан Өглөө, Өдөр, Орой дарааллаар', () => {
+    const item = (id: string, meal: 'Өглөө' | 'Өдөр' | 'Орой') => saveMenuItem(DAY, { id, day: DAY, meal, recipeId: 'TK-001', portions: 10 })
+    const s = run(run(small(), who.chef, item('x', 'Орой'), item('y', 'Өглөө'), item('z', 'Өдөр')), who.manager, approveMenu(DAY))
+    expect(planVsMade(s, DAY, DAY).map((x) => x.order.meal)).toEqual(['Өглөө', 'Өдөр', 'Орой'])
+  })
+})
+
 describe('худалдан авалт', () => {
   const input = { supplierId: 'sup-meat', dueDay: DAY, lines: [{ ingredientId: 'a', qty: 5000, price: 12000 }] }
   const receive = { lines: [{ ingredientId: 'a', received: 5000, expiry: null }], qualityOk: true, note: '' }
@@ -459,7 +534,8 @@ describe('эрүүл ахуй', () => {
     s = run(s, who.lead, checkQuality(id, true, ''))
     expect(qualityOf(s, id)!.ok).toBe(true)
     expect(run(s, who.cook, finishOrder(id, finish)).orders[0]!.status).toBe('done')
-    expect(redactState(s, redactor(s, who.keeper)).qualityChecks).toHaveLength(0)
+    // Нярав дүнг л авна: тайлбар, шалгасан хүн очихгүй
+    expect(redactState(s, redactor(s, who.keeper)).qualityChecks.map((x) => [x.ok, x.note, x.by])).toEqual([[false, null, ''], [true, null, '']])
   })
   it('хэмийг нэг тойрогт: нэг мөр буруу бол аль нь ч хадгалагдахгүй', () => {
     const s = small(), good = { pointId: 'freezer', temp: -20, humidity: null, action: '' }

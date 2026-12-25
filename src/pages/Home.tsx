@@ -18,7 +18,7 @@ export function HomePage() {
   const [all, setAll] = useState(false)
   const from = addDays(today, -13)
   const sum = summary(s, addDays(today, -6), today, today)
-  const days = dailyCost(s, from, today)
+  const days = dailyCost(s, from, today).filter((d) => d.perPortion !== null)
   const list = alerts(s, today).filter((a) => allow(a.module, 'view'))
   const high = list.filter((a) => a.level === 'high').length
   const orders = sortOrders(s.orders.filter((o) => o.day === today && o.status !== 'cancelled'))
@@ -63,7 +63,7 @@ export function HomePage() {
           ))}</ul></div> })}
           {prices && days.length > 0 && (
             <><h2>Порцын өртөг, өдрөөр</h2>
-              <div className="panel"><Bars label="Порцын бодит өртөг өдрөөр, төсвийн шугамтай" line={s.settings.budgetPerPortion} lineLabel="Төсөв" data={days.map((d) => ({ key: d.day, short: d.day.slice(5).replace('-', '.'), value: d.perPortion, note: `${d.served} порц` }))} /></div>
+              <div className="panel"><Bars label="Порцын бодит өртөг өдрөөр, төсвийн шугамтай" line={s.settings.budgetPerPortion} lineLabel="Төсөв" data={days.flatMap((d) => (d.perPortion === null ? [] : [{ key: d.day, short: d.day.slice(5).replace('-', '.'), value: d.perPortion, note: `${d.served} порц` }]))} /></div>
             </>
           )}
         </section>}

@@ -5,7 +5,7 @@ import { equipmentStatus, supplyStatus } from './facility'
 import { stockLevels } from './reserve'
 import { foodHandlers, healthOf, violationState } from './inspection'
 import { activeDay } from './kitchenDay'
-import { countEveryDays, fullCounts, kitchenNeed, openHandover } from './kitchen'
+import { countEveryDays, fullCounts, isFound, kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
 import { qualityOf, recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
@@ -14,16 +14,20 @@ import { shiftKinds, type AppState, type Certs, type Meal } from './types'
 import type { Module } from './access'
 
 const done = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => o.status === 'done' && inRange(o.day, from, to))
-/** Өдрийн хаалтад хийгээгүй үлдсэн хоол төлөвлөгөөнд хэвээр тооцогдоно */
-const live = (s: AppState, from: Day, to: Day) => s.orders.filter((o) => (o.status !== 'cancelled' || o.shortNote !== null) && inRange(o.day, from, to))
+/** Өдрийн хаалтад хийгээгүй үлдсэн хоол төлөвлөгөөнд хэвээр тооцогдоно. Цэсийг дахин баталсан бол нэг хоол нэг л удаа. */
+function live(s: AppState, from: Day, to: Day) {
+  const list = s.orders.filter((o) => (o.status !== 'cancelled' || o.shortNote !== null) && inRange(o.day, from, to))
+  const active = new Set(list.filter((o) => o.status !== 'cancelled').map((o) => o.menuItemId))
+  const last = new Map(list.map((o) => [o.menuItemId, o]))
+  return list.filter((o) => o.status !== 'cancelled' || (!active.has(o.menuItemId) && last.get(o.menuItemId) === o))
+}
 /** Бодит зарцуулалт = нормоор хасагдсан ± тооллогын зөрүү, «байхгүй» гэж тэмдэглэсэн, илүү гарсан нь */
 const usage = (s: AppState, orderIds: Set<string>, from: Day, to: Day) =>
   s.kitchenMoves.filter((m) => (m.type === 'use' ? orderIds.has(m.orderId!) : m.type === 'count' && inRange(m.day, from, to)))
 
 /** 1. Цэсийн төлөвлөгөө ба гүйцэтгэл */
 export function planVsMade(s: AppState, from: Day, to: Day) {
-  return live(s, from, to).map((o) => ({ order: o, name: recipeOf(s, o).name, planned: o.portions, made: o.made, served: o.served }))
-    .sort((a, b) => a.order.day.localeCompare(b.order.day) || a.order.meal.localeCompare(b.order.meal))
+  return sortOrders(live(s, from, to)).map((o) => ({ order: o, name: recipeOf(s, o).name, planned: o.portions, made: o.made, served: o.served }))
 }
 
 /** 2. Норм ба бодит зарцуулалт. Зөвхөн дууссан даалгавар; норм нь хийсэн порцоор. `issued`: агуулахаас авсан, буцаасныг хассан. */
@@ -51,14 +55,15 @@ export function normVsActual(s: AppState, from: Day, to: Day) {
   return { lines, orders: orders.length, dishes }
 }
 
-/** 3. Порцын өртөг ба төсөв, өдрөөр. Бодит өртөгт амтлагчийн хувийг нэмнэ (агуулахаар явдаггүй). */
+/** 3. Порцын өртөг ба төсөв, өдрөөр. Бодит өртөгт амтлагчийн хувийг нэмнэ (агуулахаар явдаггүй).
+ * «Байгаа» гэсэн орц тэр өдрийн өртөгт орно. Порц гараагүй ч алдагдалтай өдөр орно: `perPortion` нь null. */
 export function dailyCost(s: AppState, from: Day, to: Day) {
   return dayRange(from, to).flatMap((day) => {
     const orders = done(s, day, day)
     const served = orders.reduce((n, o) => n + o.served!, 0)
-    if (!served) return []
-    const cost = -usage(s, new Set(orders.map((o) => o.id)), day, day).reduce((n, m) => n + moveCost(s, m), 0) * (1 + s.settings.seasoning)
-    return [{ day, served, cost, perPortion: cost / served }]
+    const cost = -usage(s, new Set(orders.map((o) => o.id)), day, day).filter((m) => !isFound(m)).reduce((n, m) => n + moveCost(s, m), 0) * (1 + s.settings.seasoning)
+    if (!served && Math.abs(cost) < 1e-6) return []
+    return [{ day, served, cost, perPortion: served ? cost / served : null }]
   })
 }
 

@@ -73,7 +73,9 @@ export function redactor(s: AppState, userId: string) {
     // «Ажиллахгүй» гэснийг тэмдэглэсэн хүн, өөрөө, эрүүл ахуйч, менежер л харна
     if (name === 'health_checks' && !health && !row.ok && row.by !== userId && row.employeeId !== userId) return null
     if (!dishes) {
-      if (name === 'menu_plans' || name === 'recipes' || name === 'quality_checks') return null
+      if (name === 'menu_plans' || name === 'recipes') return null
+      // Эрүүл ахуйн хувь бүх хүнд ижил гарахын тулд зөвхөн дүн нь үлдэнэ
+      if (name === 'quality_checks') row = { ...row, note: null, by: '' }
       // Аль хоол, хэдэн порц гэдгийг нууж, орцын нийт хэмжээг л үлдээнэ
       if (name === 'production_orders') row = { ...row, menuItemId: '', recipeId: '', version: 0, portions: 1, normCost: 0, made: null, served: null, wasteReason: null, shortNote: null, norm: (row.norm as Row[]).map((n) => ({ ...n, gross: (n.gross as number) * (row.portions as number) })) }
       if (name === 'kitchen_moves') row = { ...row, orderId: null }

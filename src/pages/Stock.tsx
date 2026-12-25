@@ -200,8 +200,8 @@ function Purchases() {
       <p className="muted">Баталдаг, хүлээж авдаг, төлдөг хүн тус тусдаа байна.</p>
       {edit && !draft && <section><h2>Захиалах санал <small className="inline">цэс, доод ба дээд үлдэгдлээс</small></h2>
         {need.length === 0 && <Empty>Одоогоор дутагдах бараа алга.</Empty>}
-        {s.suppliers.map((sup) => {
-          const lines = need.filter((x) => x.ingredient.supplierId === sup.id)
+        {[...s.suppliers, { id: '', name: 'Нийлүүлэгч сонгоогүй' }].map((sup) => {
+          const lines = need.filter((x) => (s.suppliers.some((y) => y.id === x.ingredient.supplierId) ? x.ingredient.supplierId : '') === sup.id)
           return lines.length > 0 && <div className="panel" key={sup.id}><div className="head"><h2>{sup.name}</h2>
             <button className="primary" onClick={() => setDraft({ supplierId: sup.id, lines: lines.map((x) => ({ ingredientId: x.ingredient.id, qty: toBig(x.qty, x.ingredient.unit), price: String(x.ingredient.pricePerBase) })) })}>Захиалга бэлтгэх</button></div>
             <p>{lines.map((x) => `${x.ingredient.name} ${quantity(x.qty, x.ingredient.unit)}`).join(', ')}</p></div>

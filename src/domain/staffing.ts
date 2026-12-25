@@ -39,7 +39,10 @@ export const editEmployee = (id: string, input: staff.EmployeeInput): Command =>
   if (changed) adminOnly(s, c, 'Нэвтрэх Gmail солихыг')
   if (email && old && (input.positionId !== old.positionId || input.status !== old.status)) adminOnly(s, c, 'Нэвтэрдэг хүний албан тушаал, төлөв солихыг')
   if (id === c.userId && changed && email) fail('Өөрийн имэйлийг өөрчлөхгүй: буруу бичвэл дахин нэвтэрч чадахгүй')
-  return log(uniqueEmail(staff.updateEmployee(s, id, input), id), c, `Ажилтан зассан: ${input.firstName.trim()}${changed ? `, нэвтрэх имэйл: ${input.email.trim() || 'хассан'}` : ''}`)
+  const next = uniqueEmail(staff.updateEmployee(s, id, input), id)
+  // Үйлдвэрлэлд ажиллахаа больсон бол эхлээгүй хоол нь хариуцагчгүй болж, анхааруулгад гарна
+  const orders = can(next, id, 'production', 'edit') ? next.orders : next.orders.map((o) => (o.assigneeId === id && o.status === 'planned' ? { ...o, assigneeId: null } : o))
+  return log({ ...next, orders }, c, `Ажилтан зассан: ${input.firstName.trim()}${changed ? `, нэвтрэх имэйл: ${input.email.trim() || 'хассан'}` : ''}`)
 }
 export const dismissEmployee = (id: string, form: TerminationForm): Command => (s, c) => {
   require(s, c, 'staff', 'edit')

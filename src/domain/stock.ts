@@ -51,6 +51,10 @@ export const move = (c: Ctx, m: Draft): StockMove =>
   ({ expiry: null, orderId: null, slipId: null, purchaseId: null, reason: null, ...m, id: c.id(), at: c.now, day: c.today, by: c.userId })
 const nameOf = (s: AppState, id: string) => need(s.ingredients.find((i) => i.id === id), 'Орц олдсонгүй').name
 
+/** Дэлгэц граммаар бөөрөнхийлдөг: харагдсан үлдэгдлийг бүтнээр бичсэн бол бутархай нь үлдэхгүй */
+export const wholeQty = (s: AppState, id: string, qty: number, have: number) =>
+  have > 0 && Math.abs(qty - have) <= (s.ingredients.find((i) => i.id === id)?.unit === 'ш' ? 0.05 : 0.5) + EPS ? have : qty
+
 export interface QtyLine { ingredientId: string; qty: number }
 export const cleanLines = (lines: readonly QtyLine[]) => {
   for (const l of lines) nonNegative(l.qty, 'Хэмжээ')
@@ -76,9 +80,9 @@ export const writeOff = (ingredientId: string, qty: number, reason: string): Com
   require(s, c, 'stock', 'edit')
   positive(qty, 'Хэмжээ')
   if (!reason.trim()) fail('Шалтгаан бичнэ үү')
-  const line = stockLine(s, ingredientId)
-  if (qty > line.qty + EPS) fail('Үлдэгдлээс их байна')
-  const m = move(c, { type: 'waste', ingredientId, qty: -qty, unitCost: line.avgCost, reason: reason.trim() })
+  const line = stockLine(s, ingredientId), out = wholeQty(s, ingredientId, qty, line.qty)
+  if (out > line.qty + EPS) fail('Үлдэгдлээс их байна')
+  const m = move(c, { type: 'waste', ingredientId, qty: -out, unitCost: line.avgCost, reason: reason.trim() })
   return log({ ...s, moves: [...s.moves, m] }, c, `Акт: «${nameOf(s, ingredientId)}», ${reason.trim()}`)
 }
 /** Тооллого: дансны үлдэгдлийг тоолсонд тааруулж, зөрүүг бүртгэнэ. */

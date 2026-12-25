@@ -34,6 +34,7 @@ export const assignOrder = (id: string, employeeId: string | null): Command => (
   if (isCook(s, c)) fail('Хариуцагчийг ээлжийн ахлах эсвэл ахлах тогооч онооно')
   const o = findOrder(s, id)
   if (o.status === 'done' || o.status === 'cancelled') fail('Дууссан даалгаврыг өөрчлөхгүй')
+  if (o.status === 'started' && o.assigneeId === c.userId && employeeId !== c.userId) fail('Хийж байгаа хоолоо өөрөө шилжүүлэхгүй. Өөр ахлах шилжүүлнэ')
   if (employeeId && !can(s, employeeId, 'production', 'edit')) fail('Энэ ажилтан үйлдвэрлэлд ажиллах эрхгүй')
   return log(putOrder(s, { ...o, assigneeId: employeeId }), c, `Даалгавар ${label(s, o)}: хариуцагч ${employeeId ? 'оноов' : 'хасав'}`)
 }
