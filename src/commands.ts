@@ -26,6 +26,7 @@ const id = text(80)
 const num: Check<number> = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : bad())
 const bool: Check<boolean> = (v) => (typeof v === 'boolean' ? v : bad())
 const day: Check<string> = (v) => (typeof v === 'string' && isDay(v) ? v : bad())
+const flag: Check<boolean | undefined> = (v) => (v === undefined ? undefined : bool(v))
 const maybe = <T,>(c: Check<T>): Check<T | null> => (v) => (v === null ? null : c(v))
 const one = <T extends string>(...options: readonly T[]): Check<T> => (v) => (options.includes(v as T) ? (v as T) : bad())
 const keysOf = <T extends string>(o: Record<T, unknown>) => one(...(Object.keys(o) as T[]))
@@ -96,7 +97,7 @@ const table = {
   createPurchase: cmd(purchasing.createPurchase, obj({ supplierId: id, dueDay: day, lines: list(obj({ ingredientId: id, qty: num, price: num })) })),
   approvePurchase: cmd(purchasing.approvePurchase, id, num),
   cancelPurchase: cmd(purchasing.cancelPurchase, id),
-  receivePurchase: cmd(purchasing.thenOrder(purchasing.receivePurchase), id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day) })), qualityOk: bool, note: text(500) })),
+  receivePurchase: cmd(purchasing.thenOrder(purchasing.receivePurchase), id, obj({ lines: list(obj({ ingredientId: id, received: num, expiry: maybe(day), noExpiry: flag })), qualityOk: bool, note: text(500) })),
   payPurchase: cmd(purchasing.payPurchase, id),
   logTemps: cmd(hygiene.logTemps, list(obj<hygiene.TempInput>({ pointId: id, temp: num, humidity: maybe(num), action: text(500) }), 50)),
   savePoint: cmd(hygiene.savePoint, maybe(id), obj<hygiene.PointInput>({ name: text(100), min: maybe(num), max: num, minHumidity: maybe(num), maxHumidity: maybe(num) })),

@@ -8,7 +8,7 @@ import * as inspection from '../src/domain/inspection'
 import * as kitchen from '../src/domain/kitchen'
 import * as day from '../src/domain/kitchenDay'
 import { approveMenu, reopenMenu, saveMenuItem } from '../src/domain/menu'
-import { assignOrder, checkQuality, finishOrder, qualityOf, startOrder as start } from '../src/domain/production'
+import { assignOrder, checkQuality, finishOrder as end, qualityOf, startOrder as start, type FinishInput } from '../src/domain/production'
 import { approvePurchase, autoOrder, cancelPurchase, createPurchase, payPurchase, thenOrder, purchaseSuggestions, receivePurchase } from '../src/domain/purchasing'
 import { approvedRecipe, approveRecipe, saveIngredient, saveRecipeDraft } from '../src/domain/recipes'
 import { alerts, dayResult, hygieneReport, normVsActual, dailyCost, planVsMade, summary, wasteReport } from '../src/domain/reports'
@@ -43,6 +43,10 @@ const yes = (step: day.DayStep) => day.dayChecks[step].map(({ id }) => ({ id, ok
 /** Өдөр нээгдээгүй бол нээнэ */
 const opened = (s: AppState, c: Ctx) => (day.activeDay(s) ? s : day.openDay(yes('open'), '')(s, c))
 const startOrder = (id: string): Command => (s0, c) => { const s = opened(s0, c); return start(id, { present: kitchen.shortagesOf(s, s.orders.find((o) => o.id === id)!).map((x) => x.ingredientId), missing: [], note: '' })(s, c) }
+/** Өглөөний ээлж: 06:00–15:00. Тестийн цаг 12:00 */
+const onShift = (s: AppState, id: string, kind: 'morning' | 'evening' = 'morning', today = DAY): AppState => ({ ...s, shifts: [...s.shifts, { id: `sh-${id}`, employeeId: id, day: today, kind, workedHours: null }] })
+/** Чанарыг шалгаагүй бол эхлээд ахлах тогооч амсана */
+const finishOrder = (id: string, f: FinishInput): Command => (s, c) => end(id, f)(qualityOf(s, id) ? s : checkQuality(id, true, '')(s, { ...c, userId: who.chef }), c)
 const finish = { made: 100, served: 90, wasteReason: 'Хүн цөөн ирсэн', serveTemp: 70, tempAction: '' }
 
 it('Даваа гараг 0', () => expect(weekday(DAY)).toBe(0))
@@ -355,7 +359,7 @@ describe('илэрсэн алдаа дахихгүй', () => {
 
 describe('худалдан авалт', () => {
   const input = { supplierId: 'sup-meat', dueDay: DAY, lines: [{ ingredientId: 'a', qty: 5000, price: 12000 }] }
-  const receive = { lines: [{ ingredientId: 'a', received: 5000, expiry: null }], qualityOk: true, note: '' }
+  const receive = { lines: [{ ingredientId: 'a', received: 5000, expiry: null, noExpiry: true }], qualityOk: true, note: '' }
   it('баталсан, хүлээн авсан, төлсөн хүн тусдаа', () => {
     // Бүх эрхтэй албан тушаал ч гурван алхмыг ганцаараа хийхгүй
     let s = small()
@@ -374,7 +378,7 @@ describe('худалдан авалт', () => {
     let s = run(small(), who.keeper, createPurchase(input))
     const id = s.purchases[0]!.id
     s = run(s, who.manager, approvePurchase(id, 60000))
-    expect(() => run(s, who.keeper, receivePurchase(id, { ...receive, lines: [{ ingredientId: 'a', received: 4000, expiry: null }] }))).toThrow('тайлбар')
+    expect(() => run(s, who.keeper, receivePurchase(id, { ...receive, lines: [{ ingredientId: 'a', received: 4000, expiry: null, noExpiry: true }] }))).toThrow('тайлбар')
   })
   it('санал = хэрэгцээ + доод − үлдэгдэл − замд', () => {
     let s = withStock(planned(), 3000)
@@ -527,7 +531,7 @@ describe('эрүүл ахуй', () => {
     s = run(s, who.cook, startOrder(id))
     expect(() => run(s, who.cook, checkQuality(id, true, ''))).toThrow('ахлах')
     expect(() => run(s, who.cook2, checkQuality(id, true, ''))).toThrow('ахлах')
-    expect(() => run(run(s, who.chef, assignOrder(id, who.lead)), who.lead, checkQuality(id, true, ''))).toThrow('өөрөө')
+    expect(() => run(run(onShift(s, who.chef), who.chef, assignOrder(id, who.lead)), who.lead, checkQuality(id, true, ''))).toThrow('өөрөө')
     expect(() => run(s, who.lead, checkQuality(id, false, ''))).toThrow('Юу болохгүй')
     s = run(s, who.lead, checkQuality(id, false, 'Давслаг'))
     expect(() => run(s, who.cook, finishOrder(id, finish))).toThrow('олгохгүй')
@@ -666,5 +670,93 @@ describe('аж ахуй', () => {
     expect(facility.supplyStatus(s)[0]).toMatchObject({ qty: 4, low: true })
     expect(s.supplyMoves.at(-1)).toMatchObject({ type: 'count', qty: -1 })
     expect(facility.facilityCost(s, DAY, DAY).total).toBe(600)
+  })
+})
+
+describe('гал тогооны туршилтаар илэрсэн', () => {
+  const started = () => { const s = withStock(planned(), 20000), id = s.orders[0]!.id; return { id, s: run(run(s, who.chef, assignOrder(id, who.cook)), who.cook, startOrder(id)) } }
+  it('чанар шалгаагүй хоолыг олгохгүй; олгоогүй бол дуусгаж болно', () => {
+    const { s, id } = started()
+    expect(() => run(s, who.cook, end(id, finish))).toThrow('Чанарыг шалгаагүй')
+    expect(run(s, who.cook, end(id, { ...finish, served: 0 })).orders[0]!.status).toBe('done')
+    expect(run(run(s, who.lead, checkQuality(id, true, '')), who.cook, end(id, finish)).orders[0]!.status).toBe('done')
+  })
+  it('бодит бус хэм, порцыг хүлээж авахгүй', () => {
+    const { s, id } = started()
+    for (const serveTemp of [999, -200]) expect(() => run(s, who.cook, finishOrder(id, { ...finish, serveTemp, tempAction: 'Халаасан' }))).toThrow('байж болохгүй')
+    expect(() => run(s, who.cook, finishOrder(id, { ...finish, made: 99999 }))).toThrow('Хийсэн порцыг шалгана уу')
+    expect(run(s, who.cook, finishOrder(id, { ...finish, made: 200, served: 200 })).orders[0]!.made).toBe(200)
+  })
+  it('үзлэгээр ажиллахгүй хүн хоол эхлүүлэхгүй', () => {
+    let s = withStock(planned(), 20000)
+    const id = s.orders[0]!.id
+    s = run(run(s, who.chef, assignOrder(id, who.cook)), who.hygiene, inspection.checkHealth([{ employeeId: who.cook, ok: false }]))
+    expect(() => run(s, who.cook, startOrder(id))).toThrow('ажиллахгүй')
+    expect(() => run(s, who.lead, startOrder(id))).toThrow('Өөр хүнд')
+    expect(run(run(s, who.chef, assignOrder(id, who.cook2)), who.cook2, startOrder(id)).orders[0]!.status).toBe('started')
+  })
+  it('эхлүүлсэн ахлах хариуцагчийг сольсны дараа ч өөрөө зөвшөөрөхгүй', () => {
+    let s = withStock(planned(), 20000)
+    const id = s.orders[0]!.id
+    s = run(run(s, who.lead, assignOrder(id, who.lead), startOrder(id)), who.chef, assignOrder(id, who.cook))
+    expect(() => run(onShift(s, who.chef), who.lead, checkQuality(id, true, ''))).toThrow('өөрөө')
+    expect(qualityOf(run(s, who.chef, checkQuality(id, true, '')), id)!.ok).toBe(true)
+  })
+  it('ээлжинд ганц ахлах бол өөрийн хийснийг өөрөө зөвшөөрнө; тогооч хэзээ ч үгүй', () => {
+    let s = withStock(planned(), 20000)
+    const id = s.orders[0]!.id
+    s = onShift(run(s, who.lead, assignOrder(id, who.lead), startOrder(id)), who.lead)
+    const self = (x: AppState, now = `${DAY}T04:00:00.000Z`) => checkQuality(id, true, '')(x, { ...ctx(who.lead), now })
+    expect(run(self(s), who.lead, end(id, finish)).orders[0]!.status).toBe('done')
+    // Тогооч, өөр өдрийн ээлж, өнөөдөр ажиллахгүй ахлах саад болохгүй
+    expect(qualityOf(self(onShift(onShift(s, who.cook2), who.chef, 'morning', addDays(DAY, 1))), id)!.ok).toBe(true)
+    expect(qualityOf(self(run(onShift(s, who.chef), who.hygiene, inspection.checkHealth([{ employeeId: who.chef, ok: false }]))), id)!.ok).toBe(true)
+    // 14:59-д өглөөний ахлах байна, 15:00-д явсан
+    const both = onShift(s, who.chef)
+    expect(() => self(both, `${DAY}T06:59:00.000Z`)).toThrow('өөр ахлах')
+    expect(qualityOf(self(both, `${DAY}T07:00:00.000Z`), id)!.ok).toBe(true)
+    const c = started()
+    expect(() => run(c.s, who.cook, checkQuality(c.id, true, ''))).toThrow('ахлах')
+  })
+  it('маргаашийнхыг өнөөдөр олгосон ч дахин захиалахгүй', () => {
+    const next = addDays(DAY, 1)
+    const base = run(run(small(), who.chef, ...[DAY, next].map((d, i) => saveMenuItem(DAY, { id: `m${i}`, day: d, meal: 'Өдөр', recipeId: 'TK-001', portions: 100 }))), who.manager, approveMenu(DAY))
+    let s = withStock({ ...base, ingredients: base.ingredients.map((i) => ({ ...i, minDays: 1, maxDays: 1 })) }, 20000)
+    const orders = (x: AppState) => autoOrder(x, ctx(who.keeper)).purchases.length
+    expect(orders(s)).toBe(0)
+    s = run(s, who.keeper, kitchen.sendToKitchen([{ ingredientId: 'a', qty: 20000 }]))
+    expect([orders(s), purchaseSuggestions(s, DAY, DAY).length]).toEqual([0, 0])
+    s = run(s, who.lead, kitchen.acceptSlip(s.kitchenSlips[0]!.id, null, ''))
+    expect(orders(s)).toBe(0)
+    // Үнэхээр дутвал захиална
+    expect(orders(run(s, who.cook, kitchen.kitchenGone('a')))).toBe(1)
+  })
+  it('олголтын алдаа барааны нэрийг хэлнэ', () => {
+    expect(() => run(withStock(small(), 1000), who.keeper, kitchen.sendToKitchen([{ ingredientId: 'a', qty: -1 }]))).toThrow('«Мах»')
+  })
+  describe('хүлээж авах', () => {
+    const line = { ingredientId: 'a', received: 5000, expiry: addDays(DAY, 5) }
+    const ordered = () => { const s = run(small(), who.keeper, createPurchase({ supplierId: 'sup-meat', dueDay: DAY, lines: [{ ingredientId: 'a', qty: 5000, price: 12000 }] })); return run(s, who.manager, approvePurchase(s.purchases[0]!.id, 60000)) }
+    const got = (s: AppState, f: Partial<typeof line> & { noExpiry?: boolean }, qualityOk = true, note = '') => run(s, who.keeper, receivePurchase(s.purchases[0]!.id, { lines: [{ ...line, ...f }], qualityOk, note }))
+    it('чанаргүй бараа үлдэгдэлд орохгүй', () => {
+      const s = ordered()
+      expect(() => got(s, {}, false, 'Ялзарсан')).toThrow('орлогод авахгүй')
+      const part = got(s, { received: 3000 }, false, 'Ялзарсан')
+      expect([stockLine(part, 'a').qty, part.purchases[0]!.status, part.purchases[0]!.qualityOk]).toEqual([3000, 'received', false])
+      const none = got(s, { received: 0, expiry: undefined as never }, false, 'Ялзарсан')
+      expect([stockLine(none, 'a').qty, none.moves.length, none.purchases[0]!.status, none.ingredients[0]!.pricePerBase]).toEqual([0, 0, 'cancelled', 10000])
+      expect(() => run(none, who.accountant, payPurchase(none.purchases[0]!.id))).toThrow('хүлээн авсан')
+      expect(() => got(s, { received: 0 })).toThrow('цуцална')
+    })
+    it('захиалснаас 10%-иас илүүг авахгүй', () => {
+      const s = ordered()
+      expect(() => got(s, { received: 5000000 })).toThrow('илүү байна')
+      expect(stockLine(got(s, { received: 5500 }), 'a').qty).toBe(5500)
+    })
+    it('дуусах огноо эсвэл «Хугацаагүй» заавал', () => {
+      const s = ordered()
+      expect(() => got(s, { expiry: null as never })).toThrow('дуусах огноог')
+      expect(stockLine(got(s, { expiry: null as never, noExpiry: true }), 'a').lots).toEqual([{ qty: 5000, expiry: null }])
+    })
   })
 })

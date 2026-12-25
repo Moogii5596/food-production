@@ -52,7 +52,10 @@ export const cancelPurchase = (id: string): Command => (s, c) => {
   if (p.status !== 'draft' && p.status !== 'approved') fail('Хүлээн авсан захиалгыг цуцлахгүй')
   return log(put(s, { ...p, status: 'cancelled' }), c, `Захиалга ${p.no}: цуцлав`)
 }
-export interface ReceiveInput { lines: { ingredientId: string; received: number; expiry: Day | null }[]; qualityOk: boolean; note: string }
+/** `received`: орлогод авсан хэмжээ, буцаасныг оруулахгүй. Огноогүй бол `noExpiry`-г заавал тэмдэглэнэ. */
+export interface ReceiveInput { lines: { ingredientId: string; received: number; expiry: Day | null; noExpiry?: boolean | undefined }[]; qualityOk: boolean; note: string }
+/** Жинд бага зэрэг илүү ирэхийг зөвшөөрнө. Түүнээс их нь батлагдаагүй бараа. */
+export const maxOverReceive = 0.1
 /** Баталсан хүн өөрөө хүлээж авахгүй. Ирсэн үнэ нь орцын шинэ үнэ болно. */
 export const receivePurchase = (id: string, f: ReceiveInput): Command => (s, c) => {
   require(s, c, 'stock', 'edit')
@@ -61,20 +64,25 @@ export const receivePurchase = (id: string, f: ReceiveInput): Command => (s, c) 
   if (p.approvedBy === c.userId) fail('Захиалгыг баталсан хүн барааг хүлээж авахгүй')
   const lines = p.lines.map((l) => {
     const got = need(f.lines.find((x) => x.ingredientId === l.ingredientId), 'Мөр дутуу байна')
-    nonNegative(got.received, 'Хүлээн авсан хэмжээ')
-    if (got.received > 0 && got.expiry && got.expiry < c.today) fail('Хугацаа дууссан барааг хүлээж авахгүй')
+    const name = `«${need(s.ingredients.find((i) => i.id === l.ingredientId), 'Бараа олдсонгүй').name}»`
+    nonNegative(got.received, name)
+    if (got.received > l.qty * (1 + maxOverReceive) + 1e-6) fail(`${name}: захиалснаас ${maxOverReceive * 100}%-иас илүү байна. Хэмжээг шалгана уу, илүүг шинэ захиалгаар авна`)
+    if (got.received > 0 && got.expiry && got.expiry < c.today) fail(`${name}: хугацаа дууссан барааг хүлээж авахгүй`)
+    if (got.received > 0 && !got.expiry && !got.noExpiry) fail(`${name}: дуусах огноог оруулах эсвэл «Хугацаагүй» гэж тэмдэглэнэ үү`)
     return { ...l, received: got.received }
   })
-  if (lines.every((l) => l.received === 0)) fail('Юу ч ирээгүй бол захиалгыг цуцална уу')
+  const none = lines.every((l) => l.received === 0)
+  if (none && f.qualityOk) fail('Юу ч ирээгүй бол захиалгыг цуцална уу')
   const complete = lines.every((l) => l.received >= l.qty)
   if ((!f.qualityOk || !complete) && !f.note.trim()) fail('Дутуу эсвэл чанарын асуудалтай бол тайлбар бичнэ үү')
+  if (!f.qualityOk && complete) fail('Чанаргүй барааг орлогод авахгүй. Буцаасан хэмжээг хасна уу')
   const moves = lines.filter((l) => l.received > 0).map((l) =>
     receiptMove(c, l.ingredientId, l.received, l.price, f.lines.find((x) => x.ingredientId === l.ingredientId)!.expiry, p.id))
   const price = new Map(lines.filter((l) => l.received > 0).map((l) => [l.ingredientId, l.price]))
   const ingredients = s.ingredients.map((i) => (price.has(i.id) ? withPrice(i, c.today, price.get(i.id)!) : i))
   const next = put({ ...s, ingredients, moves: [...s.moves, ...moves] },
-    { ...p, lines, status: 'received', receivedBy: c.userId, receivedDay: c.today, qualityOk: f.qualityOk, note: f.note.trim() || null })
-  return log(next, c, `Захиалга ${p.no}: хүлээн авав${complete ? '' : ', дутуу'}`)
+    { ...p, lines, status: none ? 'cancelled' : 'received', receivedBy: c.userId, receivedDay: c.today, qualityOk: f.qualityOk, note: f.note.trim() || null })
+  return log(next, c, `Захиалга ${p.no}: ${none ? 'чанаргүй тул бүгдийг буцаав' : `хүлээн авав${complete ? '' : ', дутуу'}`}`)
 }
 /** Төлдөг хүн нь баталсан, хүлээн авсан хүнээс өөр байна. */
 export const payPurchase = (id: string): Command => (s, c) => {
