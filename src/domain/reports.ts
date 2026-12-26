@@ -1,6 +1,6 @@
 import { baseSize } from './costing'
 import { addDays, dayRange, daysBetween, inRange, type Day } from './dates'
-import { duties, dutyStatus, pointsOn, tempChecksPerDay } from './hygiene'
+import { duties, pointsOn, tempChecksPerDay } from './hygiene'
 import { equipmentStatus, supplyStatus } from './facility'
 import { stockLevels } from './reserve'
 import { foodHandlers, healthOf, violationState } from './inspection'
@@ -10,6 +10,7 @@ import { fullName } from './names'
 import { portionGaps } from './people'
 import { expiryRows } from './expiry'
 import { dishTempsOf, qualityOf, recipeOf } from './production'
+import { dutyStatus, taskGaps } from './tasks'
 import { moveCost, stockOf } from './stock'
 import { certNames } from './staffing'
 import { docKinds, shiftKinds, type AppState, type Certs, type Meal } from './types'
@@ -249,6 +250,8 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (n(noSample)) add('high', 'hygiene', '#hygiene-samples', `${n(noSample)} хоолны дээж аваагүй`)
   const discard = s.samples.filter((x) => !x.discardedDay && x.keepUntil < today)
   if (n(discard)) add('mid', 'hygiene', '#hygiene-samples', `${n(discard)} дээжийн хугацаа болсон, устгана`)
+  const gaps = taskGaps(s, today).filter((g) => g.level === 'high')
+  if (gaps.length) add('high', 'tasks', gaps.length === 1 ? `#tasks-${gaps[0]!.task.id}` : '#tasks-plan', gaps.length === 1 ? `${gaps[0]!.task.name}: хариуцах хүн алга` : `Заавал хийх ${gaps.length} ажилд хариуцах хүн алга`)
   for (const d of dutyStatus(s, today)) {
     if (d.daysLeft < 0) add('high', 'hygiene', '#hygiene-duties', `${d.duty.name}: ${-d.daysLeft} хоног хоцорсон`)
     else if (d.duty.everyDays > 7 && d.daysLeft <= 14) add('mid', 'hygiene', '#hygiene-duties', `${d.duty.name}: ${d.daysLeft} хоног үлдсэн`)

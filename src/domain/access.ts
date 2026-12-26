@@ -5,27 +5,27 @@ export const modules = {
   staff: 'Ажилтан', recipes: 'Тех карт', norms: 'Орцын норм', menu: 'Цэс', production: 'Үйлдвэрлэл',
   stock: 'Агуулах', hygiene: 'Эрүүл ахуй', reports: 'Тайлан', payment: 'Төлбөр',
   // Шинийг зөвхөн ард нь нэмнэ: хадгалсан эрх байрлалаараа уншигдана
-  facility: 'Аж ахуй',
+  facility: 'Аж ахуй', tasks: 'Ажлын хуваарь',
 } as const
 export type Module = keyof typeof modules
 export const moduleKeys = Object.keys(modules) as Module[]
 export const accessLabels = { none: '–', view: 'Үзнэ', edit: 'Засна', approve: 'Батална' } as const
 export type Access = keyof typeof accessLabels
-const rank: Record<Access, number> = { none: 0, view: 1, edit: 2, approve: 3 }
+export const rank: Record<Access, number> = { none: 0, view: 1, edit: 2, approve: 3 }
 
 const decode = { '-': 'none', v: 'view', e: 'edit', a: 'approve' } as const
 const row = (s: string): Access[] => [...s].map((c) => decode[c as keyof typeof decode])
 /** Анхны загвар. Багана нь `modules`-ийн дараалал. Программ дотроос өөрчилнө. */
 export const defaultAccess: Record<string, Access[]> = {
-  director: row('vvvvvvvvvv'),
-  'production-manager': row('avvavavvva'),
-  'head-chef': row('-aeee-vv-v'),
-  'shift-lead': row('-v-ve-e--v'),
-  cook: row('-v-ve-e--v'),
+  director: row('vvvvvvvvvva'),
+  'production-manager': row('avvavavvvaa'),
+  'head-chef': row('-aeee-vv-vv'),
+  'shift-lead': row('-v-ve-e--vv'),
+  cook: row('-v-ve-e--v-'),
   // Нярав жор, цэс, хоолны нэр харахгүй: гал тогоонд өгөх барааны нийт хэмжээ л хэрэгтэй
-  storekeeper: row('-----ee--e'),
-  'hygiene-officer': row('vv-v--av-v'),
-  accountant: row('--vv-v-vav'),
+  storekeeper: row('-----ee--e-'),
+  'hygiene-officer': row('vv-v--av-vv'),
+  accountant: row('--vv-v-vav-'),
 }
 
 export function accessOf(s: AppState, userId: string, module: Module): Access {

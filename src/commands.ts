@@ -18,6 +18,7 @@ import * as reserve from './domain/reserve'
 import * as selfcheck from './domain/selfcheck'
 import * as staffing from './domain/staffing'
 import * as stock from './domain/stock'
+import * as tasks from './domain/tasks'
 import { terminationReasons, type TerminationReason } from './domain/termination'
 import { docKinds, meals, serveKinds, shiftKinds, supplyGroups, type Answer, type CheckAnswer, type Command, type DocKind, type Meal, type ServeKind, type ShiftKind, type SupplyGroup, type Unit } from './domain/types'
 
@@ -117,7 +118,13 @@ const table = {
   checkHealth: cmd(inspection.checkHealth, list(obj<inspection.HealthInput>({ employeeId: id, ok: bool }))),
   takeSample: cmd(hygiene.takeSample, id, num),
   discardSample: cmd(hygiene.discardSample, id),
-  completeDuty: cmd(hygiene.completeDuty, id, text()),
+  completeDuty: cmd(tasks.completeDuty, id, text()),
+  saveTask: cmd(tasks.saveTask, maybe(id), obj<tasks.TaskInput>({ name: text(100), guide: text(2000), positionId: maybe(id), employeeId: maybe(id), times: list(text(5), 8), days: list(num, 7), everyDays: num, photoIds: list(id, 6) })),
+  stopTask: cmd(tasks.stopTask, id),
+  doTask: cmd(tasks.doTask, id, text(5)),
+  skipTask: cmd(tasks.skipTask, id, text(5), text(300)),
+  saveDayPlan: cmd(tasks.saveDayPlan, obj<Record<Meal, string>>({ Өглөө: text(5), Өдөр: text(5), Орой: text(5) }), text(30)),
+  saveRecipeGuide: cmd(recipes.saveRecipeGuide, id, text(300)),
   saveDoc: cmd(hygiene.saveDoc, maybe(id), obj({ name: text(), party: text(), from: day, to: day })),
   saveSettings: cmd(hygiene.saveSettings, obj({ headcount: num, budgetPerPortion: num, seasoning: num, productionLoss: num, gasStove: bool, centralWater: bool })),
   saveSelfCheck: cmd(selfcheck.saveSelfCheck, answers),
@@ -139,7 +146,7 @@ const commands = Object.fromEntries(Object.entries(table).map(([name, entry]) =>
   [name, (...args: unknown[]) => Object.assign((entry.make as (...a: unknown[]) => Command)(...args), { call: { name, args } })])) as unknown as Commands
 
 /** Сүлжээгүй үед утсанд түр хадгалж болох бүртгэл. Хоорондоо, бусадтай зөрчилдөхгүй, зөвхөн нэмдэг. */
-export const offlineCommands = ['logTemps', 'takeSample', 'completeDuty'] as const
+export const offlineCommands = ['logTemps', 'takeSample', 'completeDuty', 'doTask', 'skipTask'] as const
 
 /** Серверт: танихгүй нэр, буруу аргументыг хүлээж авахгүй */
 export function parseCall(name: unknown, args: unknown): Command {
@@ -153,6 +160,6 @@ export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
   saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, fillMenu, changePortions, saveMealCounts, assignOrder, startOrder, finishOrder, logDishTemp, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
   kitchenWriteOff, countKitchen, kitchenGone, openDay, handOver, closeDay, acceptHandover, writeOff, recordCount,
-  saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, addSupplierDoc, removeSupplierDoc, discardExpired, logTemps, savePoint, retirePoint, checkQuality, reportViolation, fixViolation, verifyViolation, checkHealth, takeSample, discardSample, completeDuty, saveDoc,
+  saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, addSupplierDoc, removeSupplierDoc, discardExpired, logTemps, savePoint, retirePoint, checkQuality, reportViolation, fixViolation, verifyViolation, checkHealth, takeSample, discardSample, completeDuty, saveDoc, saveTask, stopTask, doTask, skipTask, saveDayPlan, saveRecipeGuide,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,
 } = commands

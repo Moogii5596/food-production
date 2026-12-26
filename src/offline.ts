@@ -1,7 +1,6 @@
 // Сүлжээгүй үед: илгээгээгүй бүртгэлийн дараалал, апп нээхэд хэрэгтэй хамгийн бага хуулбар. Зөвхөн энэ төхөөрөмжид.
 import { offlineCommands, type Call } from './commands'
 import { addDays, todayUb } from './domain/dates'
-import { can } from './domain/access'
 import type { AppState } from './domain/types'
 
 /** `error`: сервер хүлээж аваагүй шалтгаан. Хүн шийдтэл хадгална. */
@@ -35,14 +34,15 @@ export function slim(s: AppState): AppState {
     orders: s.orders.filter((o) => o.day >= from && o.day <= today).map((o) => ({ ...o, norm: [], normCost: 0 })),
     samples: s.samples.filter((x) => x.takenDay >= from || !x.discardedDay), tempLogs: s.tempLogs.filter((x) => x.day >= from),
     dutyLogs: [...new Map(s.dutyLogs.filter((x) => x.day < from).map((x) => [x.dutyId, x])).values(), ...s.dutyLogs.filter((x) => x.day >= from)],
+    taskPlans: s.taskPlans, taskLogs: s.taskLogs.filter((x) => x.day >= from), shifts: s.shifts.filter((x) => x.day >= from && x.day <= today),
     violations: s.violations.filter((x) => !x.verifiedBy),
   } as AppState
 }
 export const saveCopy = async (employeeId: string, state: AppState) => {
-  if (can(state, employeeId, 'hygiene', 'edit')) await store('copy', 'readwrite', (t) => t.put({ employeeId, at: new Date().toISOString(), state: slim(state) } satisfies Copy, 'last'))
+  await store('copy', 'readwrite', (t) => t.put({ employeeId, at: new Date().toISOString(), state: slim(state) } satisfies Copy, 'last'))
 }
 export const clearCopy = () => store('copy', 'readwrite', (t) => t.clear()).catch(() => undefined)
 export async function readCopy(): Promise<Copy | null> {
   const x = await store<Copy | undefined>('copy', 'readonly', (t) => t.get('last')).catch(() => undefined)
-  return x && x.state.schema === 11 && Date.now() - Date.parse(x.at) < copyDays * 86400000 ? x : null
+  return x && x.state.schema === 12 && Date.now() - Date.parse(x.at) < copyDays * 86400000 ? x : null
 }

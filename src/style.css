@@ -341,3 +341,41 @@ summary { cursor: pointer; }
 .pick:focus-within { outline: 2px solid var(--brand); outline-offset: 2px; }
 .photo { display: block; max-width: 100%; height: auto; border-radius: 6px; }
 .photo.small { max-height: 180px; margin: 10px 0; }
+
+/* «Одоо»: нэг ажил, том товч */
+.progress { display: flex; align-items: center; gap: 12px; margin: 10px 0; }
+.progress .meter { flex: 1; }
+.progress > span:last-child { color: var(--soft); font-size: 14px; white-space: nowrap; }
+.now-card { padding: 18px; border-color: var(--accent); max-width: 720px; }
+.now-card h2 { margin: 6px 0; font-size: 24px; line-height: 1.25; }
+.now-card time { font-size: 18px; font-weight: 600; color: var(--accent); }
+.now-note { margin: 4px 0 10px; font-size: 17px; }
+.now-actions { display: grid; gap: 10px; margin-top: 16px; }
+.now-actions > * { min-height: 52px; font-size: 17px; }
+.now-actions .primary { min-height: 60px; font-size: 19px; font-weight: 600; }
+.small { font-size: 14px; margin-bottom: 0; }
+.calm { text-align: center; padding: 26px 18px; max-width: 720px; }
+.guide { margin: 10px 0; padding-left: 26px; font-size: 17px; }
+.guide li { padding: 5px 0 5px 4px; }
+.guide li::marker { color: var(--accent); font-weight: 700; }
+.jobs li > div, .jobs li > a, .jobs li > button { justify-content: flex-start; }
+.jobs time { flex: none; width: 48px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.list.jobs li > * > span:not(.tag):not(.sr) { flex: 1; }
+.jobs .marked { background: var(--tint); }
+.remedy { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-weight: 400; }
+.remedy .guide { font-size: 15px; margin: 4px 0; }
+.remedy .guide li { padding: 2px 0; }
+.remedy .guide li::marker { color: inherit; }
+.remedy small { color: inherit; }
+.remedy .guide li + li { border: 0; }
+.remedy .chips button { background: var(--card); color: var(--ink); }
+.remedy .chips [aria-pressed="true"] { background: var(--tint); color: var(--accent); }
+.list .remedy { margin: 0 12px 12px; }
+.remedy input { width: 100%; color: var(--ink); }
+.back { display: flex; align-items: center; min-height: 44px; margin: 4px 0 8px; padding: 8px 14px; border-radius: 8px; background: var(--head); color: var(--ink); text-decoration: none; }
+.back.done { background: var(--good-bg); color: var(--good); font-weight: 600; }
+.practice { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; margin-bottom: 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); }
+.practice > span { flex: 1 1 200px; }
+.who .button { width: 100%; margin-top: 8px; }
+fieldset > .filters { margin-top: 4px; }
+.qty input[type="time"] { width: 128px; text-align: left; }

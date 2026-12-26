@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { assignOrder, checkQuality, finishOrder, logDishTemp, startOrder, takeSample } from '../commands'
 import { can } from '../domain/access'
 import { addDays, dayNames, isDay, timeUb, weekday } from '../domain/dates'
-import { sampleRule } from '../domain/hygiene'
+import { dishRemedy, sampleRule } from '../domain/hygiene'
 import { fullName } from '../domain/names'
 import { kitchenLine, shortagesOf } from '../domain/kitchen'
 import { activeDay } from '../domain/kitchenDay'
 import { canTaste, cooked, dishTempsOf, isOwn, qualityOf, recipeOf, serveLimits, tempOk, wasteReasons } from '../domain/production'
 import { sortOrders } from '../domain/reports'
 import { meals, type AppState, type ProductionOrder } from '../domain/types'
+import { Remedy } from './HygieneToday'
+import { GuideLink } from './Now'
 import { dataUrl, type Packed } from '../files'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
@@ -105,8 +107,8 @@ function DishTemps({ o }: { o: ProductionOrder }) {
         {last && !last.ok && <p className="note">Нормоос гадуур байна. Засаад дахин хэмжинэ.</p>}
         <div className="fields">
           <Field label={`Гүний хэм, °C (${serveLimits[kind].text})`}><Num value={temp} onChange={setTemp} className={bad ? 'bad' : ''} /></Field>
-          {bad && <Field label="Нормоос гадуур. Юу хийв?"><input value={action} maxLength={300} onChange={(e) => setAction(e.target.value)} /></Field>}
         </div>
+        {bad && <Remedy r={dishRemedy(kind === 'cold')} value={action} onChange={setAction} />}
         {photo && <img className="photo small" src={dataUrl(photo)} alt="Термометрийн зураг" />}
         <PickFile camera label={photo ? 'Дахин дарах' : 'Термометрийн зураг дарах'} onPick={([f]) => setPhoto(f!)} />
         <Err>{error}</Err>
@@ -139,6 +141,7 @@ function OrderPage({ o }: { o: ProductionOrder }) {
             : <button className="primary" onClick={() => (short.length ? setStarting(true) : act(startOrder(o.id, { present: [], missing: [], note: '' })))}>Эхлүүлэх</button>)}
           {!sample && (o.status === 'started' || o.status === 'done') && o.day >= addDays(today, -1) && allow('hygiene', 'edit') && <button onClick={() => act(takeSample(o.id, sampleRule.grams))}>Дээж авсан ({sampleRule.grams} г)</button>}
           {sample && <Tag tone="good">✓ Дээж авсан, {sample.keepUntil} хүртэл</Tag>}
+          <GuideLink recipeId={o.recipeId} />
           <button onClick={() => window.print()}>Хэвлэх</button>
         </div>
         {short.length > 0 && <p className="note">{waiting ? 'Дутуу орц агуулахаас ирсэн, хүлээж аваагүй байна.' : `Дансаар ${short.length} орц дутуу. Өмнөхөөс үлдсэн нь бодитоор байвал эхлүүлж болно.`}</p>}

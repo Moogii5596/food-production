@@ -14,6 +14,6 @@ export function checkFile(mime: unknown, data: unknown): StoredFile {
   else return fail('Зөвхөн зураг эсвэл PDF оруулна уу')
   return { mime, data }
 }
-export const canUpload = (s: AppState, userId: string) => can(s, userId, 'production', 'edit') || can(s, userId, 'stock', 'edit')
+export const canUpload = (s: AppState, userId: string) => can(s, userId, 'production', 'edit') || can(s, userId, 'stock', 'edit') || can(s, userId, 'tasks', 'edit')
 /** `s` нь тухайн хүнд харагдах (нуусан) төлөв: холбогдох бүртгэлийг нь хардаг хүн л файлыг нээнэ */
-export const seesFile = (s: AppState, id: string) => s.dishTemps.some((x) => x.photoId === id) || s.supplierDocs.some((x) => x.fileIds.includes(id))
+export const seesFile = (s: AppState, id: string) => s.dishTemps.some((x) => x.photoId === id) || s.supplierDocs.some((x) => x.fileIds.includes(id)) || s.taskPlans.some((x) => x.photoIds.includes(id))

@@ -1,5 +1,5 @@
 import { log, require } from './access'
-import { addDays, daysBetween, isDay, type Day } from './dates'
+import { addDays, isDay, type Day } from './dates'
 import { fail, need } from './errors'
 import { findOrder } from './production'
 import { canVerify } from './inspection'
@@ -10,6 +10,17 @@ export const pointLimit = (p: TempPoint) => `${p.min === null ? `${p.max}°C б�
 export const pointOk = (p: TempPoint, t: number, humidity: number | null = null) =>
   (p.min === null || t >= p.min) && t <= p.max && (p.maxHumidity === null || humidity === null || (humidity >= p.minHumidity! && humidity <= p.maxHumidity))
 export const pointsOn = (s: AppState, day: Day) => s.tempPoints.filter((p) => p.since <= day && (!p.until || p.until > day))
+/** Норм зөрвөл эхлээд юу хийхийг алхмаар, дараа нь хийснээ товшиж бүртгэнэ. Ноорог: эрүүл ахуйн мэргэжлийн хүн хянана. */
+export interface Remedy { steps: string[]; done: string[] }
+export function pointRemedy(p: TempPoint, t: number): Remedy {
+  if (p.maxHumidity !== null) return { steps: ['Хаалга, агааржуулалтыг шалгана', 'Шалнаас чийг, усны гоожилтыг хайна', 'Чийг авсан, хөгцөрсөн барааг тусад нь гаргана', 'Засаад дахин хэмжинэ'], done: ['Агааржуулсан', 'Халаалтыг тохируулсан', 'Барааг шилжүүлсэн', 'Засварчин дуудсан'] }
+  if (t > p.max) return { steps: ['Хаалга битүү, цахилгаан залгаатай эсэхийг шалгана', 'Барааг нормтой өөр хөргөгчид зөөнө', 'Хэр удаан дулаан байсныг мэдэхгүй мах, сүү, бэлэн хоолыг хэрэглэхгүй, эрүүл ахуйчид хэлнэ', 'Засаад дахин хэмжинэ'], done: ['Хаалгыг хаасан', 'Тохируулгыг зассан', 'Барааг өөр хөргөгчид зөөсөн', 'Барааг актласан', 'Засварчин дуудсан'] }
+  return { steps: ['Хэт хүйтэн байна. Тохируулгыг шалгана', 'Хөлдсөн ногоо, өндгийг тусад нь гаргана', 'Засаад дахин хэмжинэ'], done: ['Тохируулгыг зассан', 'Гэмтсэн барааг гаргасан', 'Засварчин дуудсан'] }
+}
+export const dishRemedy = (cold: boolean): Remedy => (cold
+  ? { steps: ['Олгохгүй, хөргөгчид буцааж хийнэ', '4°C хүртэл хөргөөд дахин хэмжинэ', 'Удаан дулаан байсан бол олгохгүй, устгана'], done: ['Дахин хөргөсөн', 'Олгохоо зогсоосон', 'Устгасан'] }
+  : { steps: ['Олгохгүй, галд буцааж тавина', 'Хутгаж, бүх хэсгийг нь жигд халаана', 'Голд нь дахин хэмжинэ'], done: ['Дахин халаасан', 'Халуун хадгалагчийн хэмийг нэмсэн', 'Олгохоо зогсоосон'] })
+
 /** Агуулахад өдөрт 2-оос доошгүй (А/406, 4-р бүлгийн 9). Хөргөгчид «тогтмол» гэсэн тул мөн 2 (санал). */
 export const tempChecksPerDay = 2
 
@@ -90,23 +101,6 @@ export const duties: Duty[] = [
   { id: 'gas-duct', name: 'Агааржуулах суваг цэвэрлэх (хийн зуух)', everyDays: 91, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 4.26', evidence: true, when: (x) => x.gasStove },
   { id: 'gas-vent', name: 'Агааржуулалтын систем шалгах (хийн зуух)', everyDays: 182, perDay: 1, owner: 'Менежер', source: 'Галын үндсэн дүрэм, 4.26', evidence: true, when: (x) => x.gasStove },
 ]
-export function dutyStatus(s: AppState, today: Day) {
-  return duties.filter((d) => !d.when || d.when(s.settings)).map((duty) => {
-    const logs = s.dutyLogs.filter((l) => l.dutyId === duty.id)
-    const last = logs.reduce<Day | null>((m, l) => (m === null || l.day > m ? l.day : m), null)
-    const doneToday = logs.filter((l) => l.day === today).length
-    // Өдөр бүрийн ажил тоогоо гүйцээгүй бол өнөөдөр; бусад нь сүүлийнхээс давтамжаар
-    const next = duty.everyDays === 1 ? (doneToday >= duty.perDay ? addDays(today, 1) : today) : last ? addDays(last, duty.everyDays) : today
-    return { duty, last, next, doneToday, daysLeft: daysBetween(today, next) }
-  }).sort((a, b) => a.daysLeft - b.daysLeft)
-}
-export const completeDuty = (dutyId: string, evidence: string): Command => (s, c) => {
-  require(s, c, 'hygiene', 'edit')
-  const d = need(duties.find((x) => x.id === dutyId), 'Үүрэг олдсонгүй')
-  if (d.evidence && !evidence.trim()) fail('Акт, шинжилгээ, баримтын дугаарыг бичнэ үү')
-  return log({ ...s, dutyLogs: [...s.dutyLogs, { id: c.id(), dutyId, day: c.today, evidence: evidence.trim(), by: c.userId }] }, c, `Үүрэг хийсэн: ${d.name}`)
-}
-
 export const saveDoc = (id: string | null, f: Omit<ContractDoc, 'id'>): Command => (s, c) => {
   require(s, c, 'hygiene', 'approve')
   const name = cleanName(f.name) || fail('Нэр оруулна уу')
@@ -114,10 +108,10 @@ export const saveDoc = (id: string | null, f: Omit<ContractDoc, 'id'>): Command 
   const next = { ...f, name, party: cleanName(f.party), id: id ?? c.id() }
   return log({ ...s, docs: id ? s.docs.map((d) => (d.id === id ? next : d)) : [...s.docs, next] }, c, `Гэрээ, гэрчилгээ: ${name}`)
 }
-export const saveSettings = (f: Settings): Command => (s, c) => {
+export const saveSettings = (f: Omit<Settings, 'mealTimes' | 'helpPhone'>): Command => (s, c) => {
   require(s, c, 'staff', 'edit')
   if (!Number.isInteger(f.headcount) || f.headcount < 1 || f.headcount > 10000) fail('Хүний тоо 1–10,000 байна')
   if (!(f.budgetPerPortion > 0)) fail('Порцын төсөв 0-ээс их байна')
   for (const x of [f.seasoning, f.productionLoss]) if (!(x >= 0 && x <= 0.5)) fail('Хувь 0–50 хооронд байна')
-  return log({ ...s, settings: f }, c, 'Тохиргоо өөрчлөв')
+  return log({ ...s, settings: { ...s.settings, ...f } }, c, 'Тохиргоо өөрчлөв')
 }

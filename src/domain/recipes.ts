@@ -1,4 +1,5 @@
-import { log, require } from './access'
+import { defaultGuides } from '../data/guides'
+import { can, log, require } from './access'
 import { costRecipe } from './costing'
 import { isDay } from './dates'
 import { fail, need, positive } from './errors'
@@ -14,6 +15,16 @@ export const approvedRecipes = (s: AppState) => s.recipes.filter((r) => r.status
 /** Жагсаалтад: батлагдсан нь, байхгүй бол ноорог */
 export const recipeHeads = (s: AppState) =>
   [...new Set(s.recipes.map((r) => r.id))].map((id) => approvedRecipe(s, id) ?? versionsOf(s, id)[0]!)
+
+/** Жорын төслийн хоолны дугаар. Байхгүй бол null */
+export const guideOf = (s: AppState, recipeId: string) => (s.recipeGuides.find((x) => x.recipeId === recipeId)?.guide ?? defaultGuides[recipeId]) || null
+/** `text`: дугаар, эсвэл `…/mealrecipe#дугаар` холбоос бүтнээрээ. Хоосон бол холбоог салгана. */
+export const saveRecipeGuide = (recipeId: string, text: string): Command => (s, c) => {
+  if (!can(s, c.userId, 'tasks', 'edit')) require(s, c, 'recipes', 'edit')
+  const r = need(versionsOf(s, recipeId)[0], 'Карт олдсонгүй'), guide = text.trim().replace(/^.*#/, '')
+  if (!/^[a-z0-9-]{0,60}$/.test(guide)) fail('Холбоос нь «…/mealrecipe#хоолны-нэр» хэлбэртэй байна')
+  return log({ ...s, recipeGuides: [...s.recipeGuides.filter((x) => x.recipeId !== recipeId), { recipeId, guide }] }, c, `Жорын заавар: ${r.name}, ${guide || 'холбоогүй'}`)
+}
 
 export function allergensOf(s: AppState, r: RecipeFields) {
   const map = ingredientMap(s)

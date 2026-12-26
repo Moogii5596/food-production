@@ -11,6 +11,7 @@ import storageSql from '../supabase/migrations/20261226000000_food_production_st
 import dishSql from '../supabase/migrations/20261226020000_food_production_dish_temps.sql?raw'
 import filesSql from '../supabase/migrations/20261226040000_food_production_files_expiry.sql?raw'
 import nextSql from '../supabase/migrations/20261226060000_food_production_forecast_history_push.sql?raw'
+import tasksSql from '../supabase/migrations/20261226200000_food_production_tasks.sql?raw'
 import { dayChecks, type DayStep } from '../src/domain/kitchenDay'
 import { purchaseTotal, receiveChecks } from '../src/domain/purchasing'
 import { demoState } from '../src/data/demo'
@@ -59,14 +60,14 @@ const newStaff = async (firstName: string, positionId: string, email: string) =>
 type Staff = Awaited<ReturnType<typeof newStaff>>
 let chef: Staff, keeper: Staff, cook: Staff
 
-beforeAll(async () => { srv = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql, filesSql, nextSql); await load(srv.owner) })
+beforeAll(async () => { srv = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql, filesSql, nextSql, tasksSql); await load(srv.owner) })
 
 describe('зөрүү', () => {
   it('demo төлөв: хүснэгт рүү хадгалаад уншихад яг ижил', async () => {
     const s = demoState(today)
     const empty = { ...s, ...Object.fromEntries(Object.entries(s).filter(([, v]) => Array.isArray(v)).map(([k]) => [k, []])), access: {}, certs: {} } as AppState
     expect(applyChanges(empty, diff(empty, s))).toEqual(s)
-    const other = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql, filesSql, nextSql)
+    const other = await testServer(init, google, facility, kitchenSql, shortSql, reserveSql, daysSql, inspectionSql, storageSql, dishSql, filesSql, nextSql, tasksSql)
     const site = (await other.one<{ id: string }>(`insert into sites (slug, name) values ('demo', 'Demo') returning id`))!.id
     const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
     const tables = Object.fromEntries(Object.entries(diff(empty, s).tables).map(([t, c]) => [t, { put: c.put!.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [snake(k), v]))) }]))

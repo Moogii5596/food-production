@@ -11,6 +11,7 @@ import * as purchasing from '../domain/purchasing'
 import { saveRecipeDraft } from '../domain/recipes'
 import { setReserveDays, suggestedDays } from '../domain/reserve'
 import { checkQuestions } from '../domain/selfcheck'
+import { completeDuty } from '../domain/tasks'
 import * as staffing from '../domain/staffing'
 import * as stock from '../domain/stock'
 import type { Answer, AppState, Command, Meal, ShiftKind, SupplyGroup } from '../domain/types'
@@ -93,10 +94,10 @@ export function demoState(today: Day): AppState {
       at(day, hour, p.id === 'store' ? user.keeper : hour === 7 ? user.lead : 'demo-5', hygiene.logTemp(p.id, bad ? 7.2 : Math.round((target + (rnd() - 0.5) * 1.6) * 10) / 10, bad ? 'Хаалга онгорхой байсан. Махыг нөөц хөргөгч рүү зөөж, 1 цагийн дараа дахин хэмжсэн.' : '', p.maxHumidity === null ? null : 38 + Math.floor(rnd() * 14)))
     }
     if (day !== today) at(day, 6.2, user.lead, inspection.checkHealth(inspection.foodHandlers(s).filter((e, i) => e.id !== user.chef && (i + wd) % 4).map((e) => ({ employeeId: e.id, ok: true }))))
-    at(day, 9, user.lead, hygiene.completeDuty('clean-daily', ''))
-    if (day !== today) at(day, 20, 'demo-5', hygiene.completeDuty('clean-daily', ''))
-    if (wd === 6 && day !== today) at(day, 16, user.lead, hygiene.completeDuty('clean-weekly', ''), hygiene.completeDuty('water-tank', ''))
-    if (wd === 0 || wd === 3 || wd === 6) at(day, 10, 'demo-5', hygiene.completeDuty('latrine', ''))
+    at(day, 9, user.lead, completeDuty('clean-daily', ''))
+    if (day !== today) at(day, 20, 'demo-5', completeDuty('clean-daily', ''))
+    if (wd === 6 && day !== today) at(day, 16, user.lead, completeDuty('clean-weekly', ''), completeDuty('water-tank', ''))
+    if (wd === 0 || wd === 3 || wd === 6) at(day, 10, 'demo-5', completeDuty('latrine', ''))
     for (const x of s.samples.filter((y) => !y.discardedDay && y.keepUntil < day)) if (day !== today) at(day, 8, user.hygiene, hygiene.discardSample(x.id))
 
     // Нээлт: нярав өглөө орцыг олгож, гал тогоо хүлээж аваад өдрөө нээнэ. Өнөөдөр хараахан нээгээгүй, бараа хүлээгдэж байна.

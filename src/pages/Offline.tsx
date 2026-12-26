@@ -1,27 +1,33 @@
 import { useEffect, useState } from 'react'
 import { timeUb } from '../domain/dates'
-import { dutyStatus } from '../domain/hygiene'
+import { dutyStatus, isOwner, taskJobs, taskList } from '../domain/tasks'
 import type { Queued } from '../offline'
+import { doTask } from '../commands'
 import { pushState, turnOff, turnOn, type PushState } from '../push'
-import { useStore } from '../store'
+import { useRun, useStore } from '../store'
 import { Confirm, Err } from '../ui'
 import { DutyList, SamplesDue, TempForm } from './HygieneToday'
 
 /** Сүлжээгүй нээсэн апп: зөвхөн утсанд хадгалж болох бүртгэл */
 export function OfflinePage() {
-  const { s, today } = useStore()
+  const { s, today, userId, allow } = useStore()
+  const { error, act } = useRun()
+  const edit = allow('hygiene', 'edit')
+  const duties = dutyStatus(s, today).filter((d) => d.daysLeft <= 0 && (edit || isOwner(s, userId, taskList(s).find((t) => t.id === d.duty.id)!)))
+  const own = taskList(s).filter((t) => !t.base && isOwner(s, userId, t)).flatMap((t) => taskJobs(s, t, today)).filter((j) => j.state === 'todo')
   return (
     <>
       <h1>Сүлжээгүй горим</h1>
-      <p className="note">Хэм, дээж, цэвэрлэгээг бүртгэж болно. Утсанд хадгалагдаад сүлжээ ормогц өөрөө илгээгдэнэ. Бусад хэсэг сүлжээтэй үед нээгдэнэ.</p>
-      <section><h2>Хэм, чийглэг</h2><TempForm /></section>
-      <section><h2>Хоолны дээж</h2><SamplesDue /></section>
-      <section><h2>Үүрэг, цэвэрлэгээ</h2><DutyList list={dutyStatus(s, today).filter((d) => d.daysLeft <= 0)} /></section>
+      <p className="note">{edit ? 'Хэм, дээж, цэвэрлэгээ' : 'Цэвэрлэгээ'}, дотоод ажлаа бүртгэж болно. Утсанд хадгалагдаад сүлжээ ормогц өөрөө илгээгдэнэ. Бусад хэсэг сүлжээтэй үед нээгдэнэ.</p>
+      {own.length > 0 && <section><h2>Миний ажил</h2><Err>{error}</Err><ul className="list jobs">{own.map((j) => <li key={j.key}><div><time>{j.time}</time><span><b>{j.name}</b></span><button onClick={() => act(doTask(j.task!.id, j.time))}>Хийлээ</button></div></li>)}</ul></section>}
+      {edit && <><section><h2>Хэм, чийглэг</h2><TempForm /></section>
+      <section><h2>Хоолны дээж</h2><SamplesDue /></section></>}
+      <section><h2>Үүрэг, цэвэрлэгээ</h2><DutyList list={duties} /></section>
     </>
   )
 }
 
-const what: Record<string, string> = { logTemps: 'Хэм бүртгэл', takeSample: 'Хоолны дээж', completeDuty: 'Үүрэг, цэвэрлэгээ' }
+const what: Record<string, string> = { logTemps: 'Хэм бүртгэл', takeSample: 'Хоолны дээж', completeDuty: 'Үүрэг, цэвэрлэгээ', doTask: 'Хийсэн ажил', skipTask: 'Хийж чадаагүй ажил' }
 const Row = ({ x }: { x: Queued }) => <><b>{what[x.call.name]}</b>, {timeUb(x.at)}</>
 /** Илгээгээгүй бүртгэл. Алга болгохгүй: серверт таараагүйг хүн шийднэ. */
 export function QueueBar() {

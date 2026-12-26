@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { retirePoint, saveDoc, savePoint, saveSelfCheck } from '../commands'
 import { addDays, daysBetween } from '../domain/dates'
-import { dutyStatus, pointLimit, pointsOn, sampleRule } from '../domain/hygiene'
+import { dutyStatus } from '../domain/tasks'
+import { pointLimit, pointsOn, sampleRule } from '../domain/hygiene'
 import { canVerify } from '../domain/inspection'
 import { recipeOf } from '../domain/production'
 import { checkQuestions, checkScore, checkSections } from '../domain/selfcheck'
@@ -71,7 +72,7 @@ function Duties() {
   const lists = { due: all.filter((d) => d.daysLeft <= 0), soon: all.filter((d) => d.daysLeft > 0 && d.daysLeft <= 14), all }
   return (
     <>
-      <p className="muted">Давтамжийг хууль, дүрмийн заалтаас авсан. Хариуцагч нь санал. Мэргэжлийн байгууллагаар баталгаажуулна.</p>
+      <p className="muted">Давтамжийг хууль, дүрмийн заалтаас авсан. Цаг, хариуцагчийг «Ажлын хуваарь»-т тогтооно. Мэргэжлийн байгууллагаар баталгаажуулна.</p>
       <Chips label="Хугацаагаар" value={show} onChange={setShow} items={[['due', 'Одоо хийх', lists.due.length], ['soon', '14 хоногт', lists.soon.length], ['all', 'Бүгд', all.length]]} />
       <DutyList list={lists[show]} />
     </>

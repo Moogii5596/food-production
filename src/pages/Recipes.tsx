@@ -1,11 +1,14 @@
 import { useState } from 'react'
-import { approveRecipe, saveIngredient, saveRecipeDraft } from '../commands'
+import { guideUrl } from '../brand'
+import { approveRecipe, saveIngredient, saveRecipeDraft, saveRecipeGuide } from '../commands'
+import { guideNames } from '../data/guides'
 import { costRecipe, grossQty } from '../domain/costing'
 import { serveLimits } from '../domain/production'
-import { allergensOf, draftRecipe, ingredientMap, missingFields, rates, recipeHeads, versionsOf } from '../domain/recipes'
+import { allergensOf, draftRecipe, guideOf, ingredientMap, missingFields, rates, recipeHeads, versionsOf } from '../domain/recipes'
 import { serveKinds, type Ingredient, type Recipe, type RecipeFields, type ServeKind, type Unit } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
+import { GuideLink } from './Now'
 import { bigUnit, Chips, Confirm, Empty, Err, Field, Modal, Num, num, personName, Table, Tag } from '../ui'
 
 export function RecipePages({ sub, norms }: { sub: string; norms?: boolean }) {
@@ -49,6 +52,7 @@ function RecipePage({ id }: { id: string }) {
   const versions = versionsOf(s, id)
   const [picked, setPicked] = useState<number | null>(null)
   const [editing, setEditing] = useState(false)
+  const [linking, setLinking] = useState(false)
   const [portions, setPortions] = useState(String(s.settings.headcount))
   const r = versions.find((v) => v.version === picked) ?? versions[0]!
   if (editing) return <Editor id={id} onClose={() => { setPicked(null); setEditing(false) }} />
@@ -69,8 +73,11 @@ function RecipePage({ id }: { id: string }) {
       <div className="actions">
         {r.status === 'draft' && allow('recipes', 'approve') && <Confirm className="primary" label="Батлах" ask="Дараагийн цэс энэ хувилбараар явна." yes="Батлах" onYes={() => act(approveRecipe(id), () => setPicked(null))} />}
         {allow('recipes', 'edit') && <button onClick={() => setEditing(true)}>{draftRecipe(s, id) ? 'Ноорог засах' : 'Шинэ хувилбар үүсгэх'}</button>}
+        <GuideLink recipeId={id} />
+        {(allow('recipes', 'edit') || allow('tasks', 'edit')) && <button onClick={() => setLinking(true)}>{guideOf(s, id) ? 'Зааврыг солих' : 'Жорын заавар холбох'}</button>}
         <button onClick={() => window.print()}>Хэвлэх</button>
       </div>
+      {linking && <Modal title="Жорын алхамт заавар" onClose={() => setLinking(false)}><GuideForm id={id} onClose={() => setLinking(false)} /></Modal>}
       {missing.length > 0 && <p className="note">Дутуу: {missing.join(', ')}. Албан шаардлагаар картад эдгээр бүрэн байна (А/166, 14-р асуулт).</p>}
       <div className="kpis three">
         {prices && <div><small>Порцын өртөг</small><strong>{money(cost.total)}</strong><small>амтлагч, хаягдалтай</small></div>}
@@ -83,6 +90,23 @@ function RecipePage({ id }: { id: string }) {
       <p>Харшил: {allergens.length ? <b>{allergens.join(', ')}</b> : 'орцоос илрээгүй'} <small className="inline">(орцын жишээ тэмдэглэгээнээс; шошгоор шалгана)</small></p>
       <section><h2>Хийх дараалал{r.minutes && ` · ${r.minutes} минут`}</h2><div className="panel"><p className="pre">{r.method || 'Бичээгүй байна.'}</p></div></section>
     </>
+  )
+}
+
+/** Жор, зураг, алхам нь өөр төсөлд байдаг: энд зөвхөн аль хоолных болохыг холбоно */
+function GuideForm({ id, onClose }: { id: string; onClose: () => void }) {
+  const { s } = useStore()
+  const { error, act } = useRun()
+  const [guide, setGuide] = useState(guideOf(s, id) ?? '')
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); act(saveRecipeGuide(id, guide), onClose) }}>
+      <div className="fields one">
+        <Field label="Жагсаалтаас"><select value={Object.hasOwn(guideNames, guide) ? guide : ''} onChange={(e) => setGuide(e.target.value)}><option value="">Холбоогүй</option>{Object.entries(guideNames).map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></Field>
+        <Field label="Эсвэл хоолны холбоос"><input value={guide} maxLength={300} placeholder={`${guideUrl}#…`} onChange={(e) => setGuide(e.target.value)} /></Field>
+      </div>
+      <Err>{error}</Err>
+      <div className="actions"><button className="primary">Хадгалах</button><button type="button" onClick={onClose}>Болих</button></div>
+    </form>
   )
 }
 

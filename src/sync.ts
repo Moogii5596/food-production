@@ -26,6 +26,7 @@ export const tables: Record<string, Spec> = {
   stock_counts: field('counts'), kitchen_slips: field('kitchenSlips'), kitchen_moves: field('kitchenMoves'), kitchen_counts: field('kitchenCounts'), kitchen_days: field('kitchenDays'), temperature_points: field('tempPoints'), temperature_logs: field('tempLogs'), food_samples: field('samples'),
   duty_logs: field('dutyLogs'), contracts: field('docs'), self_checks: field('selfChecks'), violations: field('violations'), health_checks: field('healthChecks'),
   equipment: field('equipment'), maintenance: field('maintenance'), supplies: field('supplies'), supply_moves: field('supplyMoves'),
+  task_plans: field('taskPlans'), task_logs: field('taskLogs'), recipe_guides: field('recipeGuides', 'recipeId'),
   // Түлхүүргүй: зөвхөн ард нь нэмнэ
   audit_log: { key: [], get: (s) => s.audit, set: (s, rows) => ({ ...s, audit: rows as unknown as AppState['audit'] }) },
 }
@@ -50,7 +51,9 @@ export function diff(before: AppState, after: AppState): Changes {
 export function applyChanges(s: AppState, c: Changes): AppState {
   let next = c.settings ? { ...s, settings: c.settings } : s
   for (const [name, change] of Object.entries(c.tables)) {
-    const spec = tables[name]!
+    // Сервер түрүүлж шинэчлэгдсэн бол нээлттэй хуучин дэлгэц танихгүй хүснэгтийг алгасна
+    const spec = tables[name]
+    if (!spec) continue
     const rows = spec.get(next) as Row[]
     if (!spec.key.length) { next = spec.set(next, [...rows, ...(change.put ?? [])]); continue }
     const gone = new Set((change.remove ?? []).map((r) => keyOf(spec, r)))
@@ -67,13 +70,16 @@ export const seesDishes = (s: AppState, userId: string) => (['production', 'menu
 export function redactor(s: AppState, userId: string) {
   const staff = can(s, userId, 'staff', 'view'), prices = can(s, userId, 'norms', 'view') || can(s, userId, 'reports', 'view') || can(s, userId, 'stock', 'edit')
   const dishes = seesDishes(s, userId), method = can(s, userId, 'recipes', 'view'), items = method || can(s, userId, 'norms', 'view')
+  const plans = can(s, userId, 'tasks', 'edit')
   const health = staff || can(s, userId, 'hygiene', 'approve')
   return (name: string, full: Row): Row | null => {
     let row = full
     // «Ажиллахгүй» гэснийг тэмдэглэсэн хүн, өөрөө, эрүүл ахуйч, менежер л харна
     if (name === 'health_checks' && !health && !row.ok && row.by !== userId && row.employeeId !== userId) return null
+    // Шалтгаанд хувийн зүйл бичсэн байж болно: өөрөө, хуваарь хариуцагч л харна
+    if (name === 'task_logs' && !plans && row.by !== userId) row = { ...row, note: null }
     if (!dishes) {
-      if (name === 'menu_plans' || name === 'meal_counts' || name === 'recipes' || name === 'dish_temps') return null
+      if (name === 'menu_plans' || name === 'meal_counts' || name === 'recipes' || name === 'dish_temps' || name === 'recipe_guides') return null
       // Эрүүл ахуйн хувь бүх хүнд ижил гарахын тулд зөвхөн дүн нь үлдэнэ
       if (name === 'quality_checks') row = { ...row, note: null, by: '' }
       // Аль хоол, хэдэн порц гэдгийг нууж, орцын нийт хэмжээг л үлдээнэ

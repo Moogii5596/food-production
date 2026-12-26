@@ -19,6 +19,7 @@ import { receiptMove, recordCount, setStockLevels, stockLine, writeOff } from '.
 import { setReserveDays, stockLevels } from '../src/domain/reserve'
 import { quantity } from '../src/format'
 import { redactor, redactState } from '../src/sync'
+import * as tasks from '../src/domain/tasks'
 import type { Ctx, Answer, AppState, Command, Recipe } from '../src/domain/types'
 
 // 2026-12-21 = Даваа
@@ -630,8 +631,8 @@ describe('эрүүл ахуй', () => {
   })
   it('үүрэг: баримтгүй бол болохгүй, дараагийн огноо давтамжаар', () => {
     const s = small()
-    expect(() => run(s, who.lead, hygiene.completeDuty('pest', ''))).toThrow('баримт')
-    const after = hygiene.dutyStatus(run(s, who.lead, hygiene.completeDuty('pest', 'Акт 1')), DAY).find((d) => d.duty.id === 'pest')!
+    expect(() => run(s, who.lead, tasks.completeDuty('pest', ''))).toThrow('баримт')
+    const after = tasks.dutyStatus(run(s, who.lead, tasks.completeDuty('pest', 'Акт 1')), DAY).find((d) => d.duty.id === 'pest')!
     expect(after.next).toBe(addDays(DAY, 91))
   })
   it('50 асуулт: оноо 186 + 96 + 78 = 360, эрсдэлийн зааг', () => {

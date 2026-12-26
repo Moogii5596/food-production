@@ -63,7 +63,7 @@ const same = (a: string, b: string) => { let x = a.length ^ b.length; for (let i
 /** Хугацаа өнгөрснөөс болж гарсан анхааруулга: хэн ч юу ч дараагүй үед */
 async function tick(d: Deps): Promise<object> {
   const sites = await d.pushSites()
-  for (const siteId of sites) await notify(d, siteId, (await read(d, { siteId, employeeId: '' }, '', false)).state, todayUb(), null).catch((e) => console.error(e))
+  for (const siteId of sites) await notify(d, siteId, (await read(d, { siteId, employeeId: '' }, '', false)).state, todayUb(), null, timeUb(new Date().toISOString()).slice(11, 16)).catch((e) => console.error(e))
   return { sites: sites.length }
 }
 
@@ -123,7 +123,7 @@ async function answer(req: Request, d: Deps): Promise<object> {
     for (let attempt = 0; attempt < 10; attempt++) {
       if (attempt) await new Promise((r) => setTimeout(r, Math.random() * 40 * attempt))
       if (attempt) ({ version, state } = await read(d, me, email, body.all === true))
-      if (kept && [...state.tempLogs, ...state.samples, ...state.dutyLogs].some((x) => x.id.startsWith(kept))) return { version, changes: null }
+      if (kept && [...state.tempLogs, ...state.samples, ...state.dutyLogs, ...state.taskLogs].some((x) => x.id.startsWith(kept))) return { version, changes: null }
       let n = 0
       const ctx: Ctx = { userId: me.employeeId, now: now.toISOString(), today: todayUb(now), id: () => (kept ? `${kept}-${n++}` : crypto.randomUUID()) }
       let next = command(state, ctx)
@@ -131,7 +131,7 @@ async function answer(req: Request, d: Deps): Promise<object> {
       const changes = diff(state, next)
       const saved = await d.save(me.siteId, version, changes.settings ?? null, toDb(changes.tables))
       if (saved === null) continue
-      d.later(notify(d, me.siteId, next, todayUb(sent), me.employeeId))
+      d.later(notify(d, me.siteId, next, todayUb(sent), me.employeeId, timeUb(sent.toISOString()).slice(11, 16)))
       // Хэрэглэгчийн төлөв яг өмнөх хувилбар, эрх өөрчлөгдөөгүй бол л зөрүү хангалттай
       const enough = body.version === version && !changes.tables.position_access && !changes.tables.employees
       return { version: saved, changes: enough ? redactChanges(changes, redactor(next, me.employeeId)) : null }

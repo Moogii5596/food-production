@@ -14,7 +14,8 @@ import { Empty, Meter, personName, Stat } from '../ui'
 import { orderTag } from './Production'
 
 const firstAlerts = 6
-export function HomePage() {
+/** Тайлан хардаг хүнд «Одоо»-ийн доор, бусдад тусдаа «Самбар» */
+export function Dashboard({ alone }: { alone?: boolean }) {
   const { s, today, userId, allow } = useStore()
   const [all, setAll] = useState(false)
   const from = addDays(today, -13)
@@ -47,7 +48,7 @@ export function HomePage() {
   ]
   return (
     <>
-      <h1>{dayNames[weekday(today)]} <small className="inline">{today.replaceAll('-', '.')}</small></h1>
+      {alone ? <h1>Самбар <small className="inline">{today.replaceAll('-', '.')}</small></h1> : <h2>Самбар</h2>}
       <nav className="quick" aria-label="Түргэн үйлдэл">{actions.filter(([ok]) => ok).map(([, icon, name, href]) => <a key={href} href={href}><Icon name={icon} />{name}</a>)}</nav>
       <div className="kpis">
         {waits > 0 && <Stat name="Таныг хүлээж байна" value={waits} note="батлах зүйл" href={waiting.find(([k]) => k)![1]} tone="warn" />}

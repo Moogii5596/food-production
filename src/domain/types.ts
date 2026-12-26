@@ -310,7 +310,34 @@ export interface Settings {
   productionLoss: number
   gasStove: boolean
   centralWater: boolean
+  /** Хоол олгох цаг. Байхгүй бол `defaultMealTimes` */
+  mealTimes?: Record<Meal, string>
+  /** Ажилтан гацвал залгах утас */
+  helpPhone?: string | null
 }
+
+/** Менежерийн тохиргоо: суурь ажлынх бол дугаар нь `baseTasks`-ынхтай ижил, бусад нь компанийн дотоод ажил. */
+export interface TaskPlan {
+  id: string
+  name: string
+  /** Мөр бүр нэг алхам. Хоосон бол суурь заавар */
+  guide: string
+  /** Хоёрын яг нэг нь */
+  positionId: string | null
+  employeeId: string | null
+  /** «08:00» */
+  times: string[]
+  /** 0 = Даваа. Хоосон бол `everyDays` хоног тутам */
+  days: number[]
+  everyDays: number
+  photoIds: string[]
+  since: Day
+  until: Day | null
+}
+/** Дотоод ажил хийсэн, эсвэл аль нэг ажлыг хийж чадаагүй. Хуулийн ажлын «хийсэн» нь өөрийн бүртгэлд байна. */
+export interface TaskLog { id: string; at: string; day: Day; taskId: string; time: string; done: boolean; note: string | null; by: string }
+/** Картын жорын заавар. Хоосон = холбоогүй */
+export interface RecipeGuide { recipeId: string; guide: string }
 
 export interface AppState {
   schema: number
@@ -349,6 +376,9 @@ export interface AppState {
   maintenance: Maintenance[]
   supplies: Supply[]
   supplyMoves: SupplyMove[]
+  taskPlans: TaskPlan[]
+  taskLogs: TaskLog[]
+  recipeGuides: RecipeGuide[]
   settings: Settings
   audit: { at: string; by: string; text: string }[]
 }

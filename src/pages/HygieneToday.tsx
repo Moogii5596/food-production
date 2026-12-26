@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { checkHealth, completeDuty, discardSample, fixViolation, logTemps, reportViolation, takeSample, verifyViolation } from '../commands'
 import { addDays, daysBetween } from '../domain/dates'
-import { dutyStatus, pointLimit, pointOk, pointsOn, sampleRule, tempChecksPerDay } from '../domain/hygiene'
+import { dutyStatus, findTask, isOwner } from '../domain/tasks'
+import { pointLimit, pointOk, pointRemedy, pointsOn, sampleRule, tempChecksPerDay } from '../domain/hygiene'
 import { canVerify, foodHandlers, foundProblems, healthOf, violationState } from '../domain/inspection'
 import { fullName } from '../domain/names'
 import { recipeOf } from '../domain/production'
 import { sortOrders } from '../domain/reports'
+import type { Remedy as RemedyPlan } from '../domain/hygiene'
 import type { Violation } from '../domain/types'
 import { useRun, useStore } from '../store'
 import { seesDishes } from '../sync'
@@ -78,13 +80,22 @@ export function TempForm() {
     <form onSubmit={(e) => { e.preventDefault(); act(logTemps(rows), () => { setTemp({}); setHumidity({}); setAction({}) }) }}>
       <ul className="list">{points.map((p) => {
         const logs = s.tempLogs.filter((l) => l.day === today && l.pointId === p.id), t = num(temp[p.id] ?? ''), bad = Number.isFinite(t) && !pointOk(p, t, wet(p.id))
-        return <li key={p.id}><div className={p.maxHumidity === null ? '' : 'two'}><span><b>{p.name}</b><small>{pointLimit(p)} · {logs.length ? `өнөөдөр ${logs.map((l) => `${l.temp}°C${l.humidity === null ? '' : ` ${l.humidity}%`}${l.ok ? '' : ' !'}`).join(', ')}` : 'хэмжээгүй'}</small>
-          {bad && <Field label="Нормоос гадуур. Юу хийв?"><input value={action[p.id] ?? ''} maxLength={300} onChange={(e) => setAction({ ...action, [p.id]: e.target.value })} /></Field>}</span>
-          {edit && <span className="temp"><Num label={`${p.name}: хэм`} value={temp[p.id] ?? ''} onChange={(v) => setTemp({ ...temp, [p.id]: v })} className={bad ? 'bad' : ''} /> °C{p.maxHumidity !== null && <><Num label={`${p.name}: чийглэг`} value={humidity[p.id] ?? ''} onChange={(v) => setHumidity({ ...humidity, [p.id]: v })} className={bad ? 'bad' : ''} /> %</>}</span>}</div></li>
+        return <li key={p.id}><div className={p.maxHumidity === null ? '' : 'two'}><span><b>{p.name}</b><small>{pointLimit(p)} · {logs.length ? `өнөөдөр ${logs.map((l) => `${l.temp}°C${l.humidity === null ? '' : ` ${l.humidity}%`}${l.ok ? '' : ' !'}`).join(', ')}` : 'хэмжээгүй'}</small></span>
+          {edit && <span className="temp"><Num label={`${p.name}: хэм`} value={temp[p.id] ?? ''} onChange={(v) => setTemp({ ...temp, [p.id]: v })} className={bad ? 'bad' : ''} /> °C{p.maxHumidity !== null && <><Num label={`${p.name}: чийглэг`} value={humidity[p.id] ?? ''} onChange={(v) => setHumidity({ ...humidity, [p.id]: v })} className={bad ? 'bad' : ''} /> %</>}</span>}</div>{bad && <Remedy r={pointRemedy(p, t)} value={action[p.id] ?? ''} onChange={(v) => setAction({ ...action, [p.id]: v })} />}</li>
       })}</ul>
       <Err>{error}</Err>
       {edit && <div className="actions"><button className="primary" disabled={!rows.length}>Хэм бүртгэх{rows.length > 0 && ` (${rows.length})`}</button>{canVerify(s, userId) && <a className="button" href="#hygiene-points">Хэмжих цэг засах</a>}</div>}
     </form>
+  )
+}
+
+/** Нормоос гадуур: эхлээд юу хийхийг хэлж, дараа нь хийснийг нь товшуулна */
+export function Remedy({ r, value, onChange }: { r: RemedyPlan; value: string; onChange: (v: string) => void }) {
+  const parts = value.split('. ').filter(Boolean)
+  return (
+    <section className="remedy"><b>Нормоос гадуур. Ингэж засна:</b><ol className="guide">{r.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+      <div className="chips" role="group" aria-label="Юу хийсэн">{r.done.map((x) => <button key={x} type="button" aria-pressed={parts.includes(x)} onClick={() => onChange((parts.includes(x) ? parts.filter((y) => y !== x) : [...parts, x]).join('. '))}>{x}</button>)}</div>
+      <Field label="Юу хийв?"><input value={value} maxLength={300} onChange={(e) => onChange(e.target.value)} /></Field></section>
   )
 }
 
@@ -105,14 +116,14 @@ export function SamplesDue() {
 }
 
 export function DutyList({ list }: { list: ReturnType<typeof dutyStatus> }) {
-  const { allow } = useStore()
+  const { s, userId, allow } = useStore()
   const { error, act } = useRun()
   const [evidence, setEvidence] = useState<Record<string, string>>({})
   if (!list.length) return <Empty>Хийх ажил алга.</Empty>
   return <><Err>{error}</Err><ul className="list">{list.map(({ duty: d, last, next, daysLeft, doneToday }) => (
     <li key={d.id}><div>
       <span><b>{d.name}</b><small>{d.owner} · {d.source} · сүүлд {last ?? 'бүртгэлгүй'}{daysLeft > 0 && ` · дараагийн ${next}`}{d.perDay > 1 && ` · өнөөдөр ${doneToday}/${d.perDay}`}</small>
-        {allow('hygiene', 'edit') && daysLeft <= 14 && <span className="filters">
+        {(allow('hygiene', 'edit') || isOwner(s, userId, findTask(s, d.id))) && daysLeft <= 14 && <span className="filters">
           {d.evidence && <input aria-label={`${d.name}: баримт`} placeholder="Акт, баримтын дугаар" value={evidence[d.id] ?? ''} onChange={(e) => setEvidence({ ...evidence, [d.id]: e.target.value })} />}
           <button onClick={() => act(completeDuty(d.id, evidence[d.id] ?? ''), () => setEvidence({ ...evidence, [d.id]: '' }))}>Хийсэн</button></span>}
       </span>

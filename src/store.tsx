@@ -9,6 +9,7 @@ import type { NamedCommand } from './commands'
 import type { Queued } from './offline'
 import type { StoredFile } from './domain/files'
 import { demoFiles, type Packed } from './files'
+import { helper, practicePosition, practiceState } from './practice'
 
 const stateKey = 'food-production.state'
 const userKey = 'food-production.user'
@@ -18,7 +19,7 @@ const defaultUser = 'demo-2'
 function load(today: Day): AppState {
   try {
     const s = JSON.parse(localStorage.getItem(stateKey) ?? 'null') as AppState | null
-    if (s?.schema === 11 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
+    if (s?.schema === 12 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
   } catch { /* эвдэрсэн хадгалалт: demo-оор эхэлнэ */ }
   return demoState(today)
 }
@@ -58,8 +59,9 @@ export const useStore = () => useContext(Context)!
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [today, setToday] = useState(() => todayUb())
-  const [s, setS] = useState(() => load(today))
-  const [userId, setUserId] = useState(() => loadUser() ?? defaultUser)
+  const [practice] = useState(() => (practicePosition ? practiceState(today, practicePosition) : null))
+  const [s, setS] = useState(() => practice?.state ?? load(today))
+  const [userId, setUserId] = useState(() => practice?.userId ?? loadUser() ?? defaultUser)
   const [saved, setSaved] = useState(true)
   const latest = useRef(s)
   const put = useCallback((next: AppState) => { latest.current = next; setS(next) }, [])
@@ -67,7 +69,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const tick = () => setToday(todayUb())
     // Өөр цонхонд өөрчилбөл хуучин төлвөөр дарж бичихгүй
-    const other = (e: StorageEvent) => { if (e.key === stateKey) put(load(todayUb())) }
+    const other = (e: StorageEvent) => { if (e.key === stateKey && !practicePosition) put(load(todayUb())) }
     const timer = setInterval(tick, 60000)
     addEventListener('focus', tick)
     addEventListener('storage', other)
@@ -82,7 +84,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     run: async (command) => {
       try {
         const next = command(latest.current, { userId: current, now: new Date().toISOString(), today: todayUb(), id: () => crypto.randomUUID() })
-        put(next)
+        put(practicePosition ? helper(next, todayUb(), current) : next)
+        if (practicePosition) return null
         try { localStorage.setItem(stateKey, JSON.stringify(next)); setSaved(true) } catch { setSaved(false) }
         return null
       } catch (e) {
