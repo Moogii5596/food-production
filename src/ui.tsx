@@ -74,6 +74,16 @@ export function Confirm({ label, ask, yes = 'Тийм', onYes, className }: { la
   )
 }
 
+/** Хуучин түүх ачаалагдаагүй байвал дутуу дүн харуулахын оронд эхлээд ачаална. `from`: хэрэгтэй эхний өдөр */
+export function History({ from, children = null }: { from: string; children?: ReactNode }) {
+  const { s, online } = useStore()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (!s.since || from >= s.since || !online) return children
+  return <div className="note row"><span>{s.since}-ноос өмнөх түүхийг хурдны үүднээс тусад нь хадгалдаг.<Err>{error}</Err></span>
+    <button disabled={busy} onClick={async () => { setBusy(true); setError(await online.loadAll()); setBusy(false) }}>{busy ? 'Ачаалж байна…' : 'Бүтэн түүх ачаалах'}</button></div>
+}
+
 export const personName = (s: AppState, id: string | null) => { const e = s.employees.find((x) => x.id === id); return e ? fullName(e) : '–' }
 export const ingredientName = (s: AppState, id: string) => s.ingredients.find((i) => i.id === id)?.name ?? id
 

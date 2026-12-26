@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { addDays, weekday, weekStart, dayNames } from '../domain/dates'
 import { activeDay } from '../domain/kitchenDay'
 import { recipeOf } from '../domain/production'
+import { causes, costChange, type Cause } from '../domain/costChange'
 import { alerts, dailyCost, pageOf, sortOrders, stockReport, summary } from '../domain/reports'
 import { meals, shiftKinds } from '../domain/types'
 import { Bars } from '../chart'
@@ -32,6 +33,8 @@ export function HomePage() {
   const waits = waiting.reduce((n, [k]) => n + k, 0)
   const shifts = s.shifts.filter((x) => x.employeeId === userId && x.day >= today && x.day < addDays(today, 7)).sort((a, b) => a.day.localeCompare(b.day))
   const prices = allow('norms', 'view'), dishes = seesDishes(s, userId)
+  const why = prices ? costChange(s, addDays(today, -6), today) : null
+  const main = why && Math.abs(why.diff) >= why.before * 0.02 ? (Object.keys(causes) as Cause[]).filter((c) => why.effect[c] * why.diff > 0).sort((a, b) => Math.abs(why.effect[b]) - Math.abs(why.effect[a]))[0] : null
   const low = stockReport(s, today).filter((r) => r.low).length
   const opened = activeDay(s)
   const actions: [boolean, IconName, string, string][] = [
@@ -64,6 +67,7 @@ export function HomePage() {
           {prices && days.length > 0 && (
             <><h2>Порцын өртөг, өдрөөр</h2>
               <div className="panel"><Bars label="Порцын бодит өртөг өдрөөр, төсвийн шугамтай" line={s.settings.budgetPerPortion} lineLabel="Төсөв" data={days.flatMap((d) => (d.perPortion === null ? [] : [{ key: d.day, short: d.day.slice(5).replace('-', '.'), value: d.perPortion, note: `${d.served} порц` }]))} /></div>
+              {why && main && <p>Өмнөх 7 хоногоос порцод <b>{why.diff > 0 ? '+' : '−'}{money(Math.abs(why.diff))}</b>. Гол шалтгаан: {causes[main].toLowerCase()}{main === 'price' && why.goods[0] && ` (${why.goods[0].ingredient.name})`}. {allow('reports', 'view') && <a href="#reports">Тайлан</a>}</p>}
             </>
           )}
         </section>}

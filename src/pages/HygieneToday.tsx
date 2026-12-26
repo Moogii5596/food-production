@@ -93,14 +93,14 @@ export const samplesDue = (s: ReturnType<typeof useStore>['s'], today: string) =
   return sortOrders(s.orders.filter((o) => (o.status === 'done' || o.status === 'started') && o.day >= addDays(today, -1) && !sampled.has(o.id)))
 }
 export function SamplesDue() {
-  const { s, today, userId, allow } = useStore()
+  const { s, today, userId, allow, online } = useStore()
   const { error, act } = useRun()
   const need = seesDishes(s, userId) ? samplesDue(s, today) : [], old = s.samples.filter((x) => !x.discardedDay && x.keepUntil < today), edit = allow('hygiene', 'edit')
   const name = (id: string) => { const o = s.orders.find((x) => x.id === id); return o && seesDishes(s, userId) ? <><b>{recipeOf(s, o).name}</b><small>{o.day}, {o.meal.toLowerCase()}</small></> : <b>Дээж</b> }
   if (!need.length && !old.length) return <p className="muted">Авах, устгах дээж алга.</p>
   return <><Err>{error}</Err><ul className="list">
     {need.map((o) => <li key={o.id}><div><span>{name(o.id)}</span>{edit && <button className="primary" onClick={() => act(takeSample(o.id, sampleRule.grams))}>{sampleRule.grams} г авсан</button>}</div></li>)}
-    {old.map((x) => <li key={x.id}><div><span>{name(x.orderId)}<small>{x.keepUntil} хүртэл хадгалсан</small></span>{edit && <button onClick={() => act(discardSample(x.id))}>Устгасан</button>}</div></li>)}
+    {old.map((x) => <li key={x.id}><div><span>{name(x.orderId)}<small>{x.keepUntil} хүртэл хадгалсан</small></span>{edit && !online?.limited && <button onClick={() => act(discardSample(x.id))}>Устгасан</button>}</div></li>)}
   </ul></>
 }
 

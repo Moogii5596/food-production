@@ -7,6 +7,7 @@ import { FacilityPages } from './pages/Facility'
 import { HomePage } from './pages/Home'
 import { HygienePages } from './pages/Hygiene'
 import { KitchenPages } from './pages/Kitchen'
+import { OfflinePage, PushButton, QueueBar } from './pages/Offline'
 import { MenuPage } from './pages/Menu'
 import { ProductionPages } from './pages/Production'
 import { RecipePages } from './pages/Recipes'
@@ -51,7 +52,8 @@ export function App() {
   // Утсан дээр сонгосон таб харагдах байрлалд
   useEffect(() => { document.querySelectorAll('.tabs [aria-current]').forEach((e) => e.scrollIntoView({ block: 'nearest', inline: 'center' })) }, [page, sub])
 
-  const list = (Object.keys(pages) as PageKey[]).filter((k) => !pages[k].module || allow(pages[k].module, 'view'))
+  const limited = !!online?.limited
+  const list = (Object.keys(pages) as PageKey[]).filter((k) => (limited ? k === 'hygiene' : true) && (!pages[k].module || allow(pages[k].module, 'view')))
   /** Хэсэг бүрийн яаралтай зүйлийн тоо, хаягаар нь */
   const urgent = useMemo(() => {
     const n = new Map<string, number>()
@@ -74,10 +76,11 @@ export function App() {
         <Who />
       </header>
       <main>
-        {online?.notice && <p role="status" className="error">{online.notice}</p>}
+        {online?.notice && !limited && <p role="status" className="error">{online.notice}</p>}
+        <QueueBar />
         {!online && <p className="demo">Demo: бүх өгөгдөл зохиомол.{import.meta.env.VITE_SUPABASE_URL && <> <a href="./">Нэвтрэх</a></>}</p>}
         {!saved && <p role="alert" className="error">Хөтчид хадгалж чадсангүй. Хуудсыг хаавал өөрчлөлт алга болно.</p>}
-        {allowed ? current.show(sub)
+        {limited ? <OfflinePage /> : allowed ? current.show(sub)
           : <div className="panel"><h1>Эрхгүй</h1><p>Энэ албан тушаал «{modules[current.module!]}» хэсгийг үзэхгүй.{!online && ' Өөр хүн сонгоно уу.'}</p></div>}
       </main>
       <nav className="bottom" aria-label="Доод цэс">
@@ -92,7 +95,7 @@ export function App() {
 
 function Who() {
   const { s, userId, setUser, online } = useStore()
-  if (online) return <div className="who"><b>{personName(s, userId)}</b><small>{s.positions.find((p) => p.id === s.employees.find((e) => e.id === userId)?.positionId)?.name}</small><button onClick={online.signOut}>Гарах</button></div>
+  if (online) return <div className="who"><b>{personName(s, userId)}</b><small>{s.positions.find((p) => p.id === s.employees.find((e) => e.id === userId)?.positionId)?.name}</small><PushButton /><button onClick={online.signOut}>Гарах</button></div>
   const people = s.employees.filter((e) => e.status === 'ACTIVE')
   return (
     <label className="who"><small>Хэн болж үзэх</small>
@@ -107,6 +110,7 @@ function Who() {
 }
 
 function Toast() {
+  const { online } = useStore()
   const [n, setN] = useState(0)
   useEffect(() => {
     const show = () => setN((x) => x + 1)
@@ -114,5 +118,5 @@ function Toast() {
     return () => removeEventListener(savedEvent, show)
   }, [])
   useEffect(() => { if (!n) return; const t = setTimeout(() => setN(0), 2200); return () => clearTimeout(t) }, [n])
-  return <div className="toast" role="status">{n > 0 && <span key={n}>✓ Хадгаллаа</span>}</div>
+  return <div className="toast" role="status">{n > 0 && <span key={n}>✓ {online?.queue.some((x) => !x.error) ? 'Утсанд хадгаллаа' : 'Хадгаллаа'}</span>}</div>
 }

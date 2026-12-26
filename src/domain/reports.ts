@@ -7,6 +7,7 @@ import { foodHandlers, healthOf, violationState } from './inspection'
 import { activeDay } from './kitchenDay'
 import { countEveryDays, fullCounts, isFound, kitchenNeed, openHandover } from './kitchen'
 import { fullName } from './names'
+import { portionGaps } from './people'
 import { expiryRows } from './expiry'
 import { dishTempsOf, qualityOf, recipeOf } from './production'
 import { moveCost, stockOf } from './stock'
@@ -270,6 +271,7 @@ export function alerts(s: AppState, today: Day): Alert[] {
   if (n(lowSupply)) add('mid', 'facility', '#facility-supplies', `Аж ахуйн ${n(lowSupply)} бараа дутуу: ${lowSupply.slice(0, 3).map((x) => x.supply.name).join(', ')}${n(lowSupply) > 3 ? '…' : ''}`)
   const drafts = s.recipes.filter((r) => r.status === 'draft')
   if (n(drafts)) add('mid', 'recipes', '#recipes', `${n(drafts)} карт батлуулахаар хүлээж байна`)
+  for (const { order: o, forecast: f } of portionGaps(s, today)) add('mid', 'menu', '#menu-people', `${o.day === today ? 'Өнөөдөр' : 'Маргааш'}, ${o.meal.toLowerCase()}: ${o.portions} порц төлөвлөсөн, ${f.people} хүн ирэх төлөвтэй`)
   const nextWeek = s.menus.find((m) => m.status === 'draft' && m.items.length && addDays(m.weekStart, 6) >= today)
   if (nextWeek) add('mid', 'menu', `#menu-${nextWeek.weekStart}`, `${nextWeek.weekStart}-нд эхлэх цэс батлагдаагүй`)
   return out.sort((a, b) => Number(b.level === 'high') - Number(a.level === 'high'))

@@ -11,7 +11,7 @@ import type { Packed } from '../files'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
 import { ExpiryPage, leftTag } from './Expiry'
-import { bigUnit, Chips, Confirm, Empty, Err, Field, fromBig, ingredientName, Modal, Num, num, OpenFile, personName, PickFile, Table, Tabs, Tag, toBig, toChecks, YesNoList, type Answers } from '../ui'
+import { bigUnit, Chips, Confirm, Empty, Err, Field, History, fromBig, ingredientName, Modal, Num, num, OpenFile, personName, PickFile, Table, Tabs, Tag, toBig, toChecks, YesNoList, type Answers } from '../ui'
 
 const tabs: [string, string][] = [['stock', 'Үлдэгдэл'], ['stock-give', 'Гал тогоонд'], ['stock-expiry', 'Хугацаа'], ['stock-purchases', 'Захиалга'], ['stock-reserve', 'Нөөц'], ['stock-count', 'Тооллого'], ['stock-moves', 'Хөдөлгөөн'], ['stock-suppliers', 'Нийлүүлэгч']]
 export function StockPages({ sub }: { sub: string }) {
@@ -340,10 +340,10 @@ function Moves() {
   const { s } = useStore()
   const list = [...s.moves].reverse()
   return (
-      <Table limit={50} head={['Бараа', 'Хэмжээ', 'Төрөл', 'Дүн', 'Огноо', 'Хэн']} rows={list.map((m) => ({
+      <><Table limit={50} head={['Бараа', 'Хэмжээ', 'Төрөл', 'Дүн', 'Огноо', 'Хэн']} rows={list.map((m) => ({
         key: m.id, cells: [<>{ingredientName(s, m.ingredientId)}{m.reason && <small>{m.reason}</small>}</>, <b>{m.qty > 0 ? '+' : '−'}{quantity(Math.abs(m.qty), s.ingredients.find((i) => i.id === m.ingredientId)!.unit)}</b>,
           moveTypes[m.type], money(Math.abs(moveCost(s, m))), m.day, personName(s, m.by)],
-      }))} />
+      }))} /><History from="" /></>
   )
 }
 

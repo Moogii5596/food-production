@@ -2,6 +2,7 @@ import { log, require } from './access'
 import { costRecipe } from './costing'
 import { addDays, inRange, weekStart, type Day } from './dates'
 import { fail, need } from './errors'
+import { requireLoaded } from './history'
 import { approvedRecipe, ingredientMap, rates } from './recipes'
 import { isValidPortions } from './requirements'
 import type { AppState, Command, MenuItem, MenuPlan, ProductionOrder } from './types'
@@ -12,6 +13,7 @@ const put = (s: AppState, m: MenuPlan): AppState =>
   ({ ...s, menus: [...s.menus.filter((x) => x.weekStart !== m.weekStart), m] })
 const editable = (s: AppState, week: Day) => {
   if (weekStart(week) !== week) fail('7 хоног Даваа гарагаас эхэлнэ')
+  requireLoaded(s, week)
   const m = menuOf(s, week)
   if (m.status === 'approved') fail('Батлагдсан цэсийг засахгүй. Эхлээд буцааж нээнэ үү')
   return m
@@ -42,6 +44,25 @@ export const copyMenu = (week: Day, weeksBack: number): Command => (s, c) => {
   return log(put(s, { ...m, items }), c, `Цэс ${week}: ${from.weekStart}-ны цэсээс хуулав`)
 }
 
+/** Санал болгосон хоолнуудыг хоосон нүдэнд нэг дор. Хоол бүр ердийн дүрмээр шалгагдана. */
+export const fillMenu = (week: Day, items: readonly MenuItem[]): Command => (s, c) => {
+  if (!items.length) fail('Нэмэх хоол алга')
+  const taken = new Set(menuOf(s, week).items.map((i) => `${i.day}|${i.meal}`))
+  if (items.some((i) => taken.has(`${i.day}|${i.meal}`))) fail('Цэс хооронд нь өөрчлөгдсөн байна. Саналыг дахин гаргана уу')
+  if (items.some((i) => !isValidPortions(i.portions))) fail('Порцын тоо 1–10,000 хооронд бүхэл тоо байна')
+  return log(items.reduce((n, i) => saveMenuItem(week, i)(n, c), s), c, `Цэс ${week}: саналаар ${items.length} хоол нэмэв`)
+}
+/** Батлагдсан ч эхлээгүй хоолны порц. Норм порцоор үрждэг тул орцын хэрэгцээ дагаж өөрчлөгдөнө. */
+export const changePortions = (orderId: string, portions: number): Command => (s, c) => {
+  require(s, c, 'menu', 'approve')
+  const o = need(s.orders.find((x) => x.id === orderId), 'Даалгавар олдсонгүй')
+  if (o.status !== 'planned') fail('Эхэлсэн, дууссан хоолны порцыг өөрчлөхгүй')
+  if (!isValidPortions(portions)) fail('Порцын тоо 1–10,000 хооронд бүхэл тоо байна')
+  if (portions === o.portions) return s
+  const menus = s.menus.map((m) => (m.items.some((i) => i.id === o.menuItemId) ? { ...m, items: m.items.map((i) => (i.id === o.menuItemId ? { ...i, portions } : i)) } : m))
+  return log({ ...s, menus, orders: s.orders.map((x) => (x === o ? { ...o, portions } : x)) }, c, `Порц: ${o.day} ${o.meal}, ${o.portions} → ${portions}`)
+}
+
 /** Батлахад хоол бүрээр даалгавар үүснэ: картын хувилбар, норм, үнэ тухайн үеийнхээрээ хадгалагдана. */
 export const approveMenu = (week: Day): Command => (s, c) => {
   require(s, c, 'menu', 'approve')
@@ -66,6 +87,7 @@ export const approveMenu = (week: Day): Command => (s, c) => {
 /** Аль нэг даалгавар эхэлсэн бол нээхгүй. Бусад тохиолдолд даалгаврууд цуцлагдана. */
 export const reopenMenu = (week: Day): Command => (s, c) => {
   require(s, c, 'menu', 'approve')
+  requireLoaded(s, week)
   const m = menuOf(s, week)
   if (m.status !== 'approved') fail('Цэс батлагдаагүй байна')
   const ids = new Set(m.items.map((i) => i.id))

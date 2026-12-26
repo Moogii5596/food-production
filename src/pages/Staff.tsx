@@ -8,7 +8,7 @@ import { certNames, noCerts, weekHours } from '../domain/staffing'
 import { lifecycleActions, terminationReasons, type TerminationForm, type TerminationReason } from '../domain/termination'
 import { shiftKinds, type Certs, type Shift, type ShiftKind } from '../domain/types'
 import { useRun, useStore } from '../store'
-import { Chips, Empty, Err, Field, Modal, Num, num, Table, Tabs, Tag } from '../ui'
+import { Chips, Empty, Err, Field, History, Modal, Num, num, Table, Tabs, Tag } from '../ui'
 
 export function StaffPages({ sub }: { sub: string }) {
   const { s } = useStore()
@@ -224,6 +224,7 @@ function Shifts() {
       <div className="head"><h2>{week.slice(5).replace('-', '.')}–{days[6]!.slice(5).replace('-', '.')}</h2><div className="actions"><button onClick={() => go(-7)}>← Өмнөх</button><button onClick={() => go(7)}>Дараах →</button></div></div>
       <p className="muted">{Object.values(shiftKinds).map((k) => `${k.name} ${k.time}`).join(' · ')}. 7 хоногт {weekHours.normal} цагаас дээш бол илүү цаг, {weekHours.max}-аас дээш болон ээлж хооронд 12 цаг амраахгүй хуваарийг хориглоно (ХТХ 84.1, 84.4, 95.1).</p>
       <Err>{error}</Err>
+      <History from={day < week ? day : week} />
       <Table className="matrix" head={['Ажилтан', 'Цаг', ...days.map((d, i) => <>{dayNames[i]}<small>{d.slice(8)}</small></>)]} rows={people.map((e) => {
         const hours = days.reduce<number>((n, d) => { const x = at(e.id, d); return n + (x ? x.workedHours ?? shiftKinds[x.kind].hours : 0) }, 0)
         return { key: e.id, cells: [fullName(e), <b>{hours}{hours > weekHours.normal && ' ▲'}</b>, ...days.map((d) => {

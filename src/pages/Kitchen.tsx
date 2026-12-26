@@ -5,7 +5,7 @@ import { countEveryDays, fullCounts, kitchenLine, kitchenNeed, kitchenOf } from 
 import { kitchenMoveTypes, type KitchenSlip } from '../domain/types'
 import { quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { bigUnit, Confirm, Err, Field, fromBig, ingredientName, Modal, Num, personName, Table, Tabs, Tag, toBig } from '../ui'
+import { bigUnit, Confirm, Err, History, Field, fromBig, ingredientName, Modal, Num, personName, Table, Tabs, Tag, toBig } from '../ui'
 import { ExpiredList } from './Expiry'
 import { Close, DayReport, Days, HandOver, Today } from './KitchenDay'
 
@@ -13,7 +13,7 @@ const tabs: [string, string][] = [['kitchen', 'Өнөөдөр'], ['kitchen-stock
 export function KitchenPages({ sub }: { sub: string }) {
   const { allow } = useStore()
   const edit = allow('production', 'edit')
-  const page = sub === 'stock' ? <Balance /> : sub === 'moves' ? <Moves /> : sub === 'count' ? <Count /> : sub === 'days' ? <Days /> : isDay(sub) ? <DayReport day={sub} />
+  const page = sub === 'stock' ? <Balance /> : sub === 'moves' ? <Moves /> : sub === 'count' ? <Count /> : sub === 'days' ? <Days /> : isDay(sub) ? <History from={sub}><DayReport day={sub} /></History>
     : sub === 'handover' && edit ? <HandOver /> : sub === 'close' && edit ? <Close /> : <Today />
   return <><h1>Гал тогоо</h1><Tabs items={tabs} current={isDay(sub) ? 'kitchen-days' : sub === 'handover' || sub === 'close' || !sub ? 'kitchen' : `kitchen-${sub}`} />{page}</>
 }
@@ -130,7 +130,7 @@ function Count() {
 
 function Moves() {
   const { s } = useStore()
-  return <Table limit={50} head={['Бараа', 'Хэмжээ', 'Төрөл', 'Хэзээ', 'Хэн']} rows={[...s.kitchenMoves].reverse().map((m) => ({
+  return <><Table limit={50} head={['Бараа', 'Хэмжээ', 'Төрөл', 'Хэзээ', 'Хэн']} rows={[...s.kitchenMoves].reverse().map((m) => ({
     key: m.id, cells: [<>{ingredientName(s, m.ingredientId)}{m.reason && m.type !== 'use' && <small>{m.reason}</small>}</>, <b>{m.qty > 0 ? '+' : '−'}{quantity(Math.abs(m.qty), s.ingredients.find((i) => i.id === m.ingredientId)!.unit)}</b>, kitchenMoveTypes[m.type], timeUb(m.at), personName(s, m.by)],
-  }))} />
+  }))} /><History from="" /></>
 }

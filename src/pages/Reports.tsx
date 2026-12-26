@@ -6,10 +6,14 @@ import { fullName } from '../domain/names'
 import { dailyCost, hoursReport, hygieneReport, normVsActual, planVsMade, stockReport, summary, supplierReport, wasteReport } from '../domain/reports'
 import { Bars } from '../chart'
 import { money, quantity } from '../format'
+import { saveBytes } from '../files'
+import { reportNames, reportOrder, reportSheet } from '../reportSheets'
 import { useStore } from '../store'
-import { Chips, Field, Meter, Stat, Table, Tag } from '../ui'
+import { xlsx } from '../xlsx'
+import { causes, costChange, type Cause } from '../domain/costChange'
+import { bigUnit, Chips, Field, History, Meter, Stat, Table, Tag } from '../ui'
 
-const names = ['Нэгдсэн тайлан', 'Цэс ба гүйцэтгэл', 'Норм ба бодит', 'Порцын өртөг', 'Хаягдал', 'Үлдэгдэл, хугацаа', 'Нийлүүлэгч', 'Ажилтны цаг', 'Эрүүл ахуй', 'Аж ахуйн зардал']
+const names = reportNames, excel = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const pct = (n: number | null, digits = 1) => (n === null ? '–' : `${n.toFixed(digits)}%`)
 const signed = (n: number, text: string) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${text}`
 
@@ -20,11 +24,15 @@ export function ReportsPage() {
   const [which, setWhich] = useState(0)
   const valid = isDay(from) && isDay(to) && from <= to && dayRange(from, to).length <= 366
   const month = today.slice(0, 7)
+  /** Өртгийн шалтгаан өмнөх ижил хугацааг бас уншина */
+  const first = valid && which === 10 ? addDays(from, -dayRange(from, to).length) : from
+  const save = (list: readonly number[]) => saveBytes(xlsx(list.map((n) => reportSheet(s, n, from, to, today))), excel, `${list.length > 1 ? 'Тайлан' : names[which]} ${from} – ${to}.xlsx`)
+  const loaded = !s.since || (valid && addDays(from, -dayRange(from, to).length) >= s.since)
   return (
     <>
-      <div className="head"><h1>Тайлан</h1><button onClick={() => window.print()}>Хэвлэх</button></div>
-      <div className="only-phone"><Field label="Тайлан"><select className="wide" value={which} onChange={(e) => setWhich(Number(e.target.value))}>{names.map((n, i) => <option key={n} value={i}>{n}</option>)}</select></Field></div>
-      <Chips label="Тайлан" value={String(which)} onChange={(v) => setWhich(Number(v))} items={names.map((n, i): [string, string] => [String(i), n])} />
+      <div className="head"><h1>Тайлан</h1><div className="actions"><button disabled={!valid || (!!s.since && first < s.since)} onClick={() => save([which])}>Excel татах</button><button disabled={!valid || !loaded} onClick={() => save(reportOrder)}>Бүх тайлан, Excel</button><button onClick={() => window.print()}>Хэвлэх</button></div></div>
+      <div className="only-phone"><Field label="Тайлан"><select className="wide" value={which} onChange={(e) => setWhich(Number(e.target.value))}>{reportOrder.map((i) => <option key={i} value={i}>{names[i]}</option>)}</select></Field></div>
+      <Chips label="Тайлан" value={String(which)} onChange={(v) => setWhich(Number(v))} items={reportOrder.map((i): [string, string] => [String(i), names[i]])} />
       <div className="filters report">
         <Field label="Эхлэх"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field label="Дуусах"><input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
@@ -32,7 +40,7 @@ export function ReportsPage() {
         <button onClick={() => { setFrom(`${month}-01`); setTo(today) }}>Энэ сар</button>
       </div>
       <h2>{names[which]}</h2>
-      {!valid ? <p className="error">Огноог шалгана уу. Нэг жилээс урт байж болохгүй.</p> : report(which, from, to)}
+      {!valid ? <p className="error">Огноог шалгана уу. Нэг жилээс урт байж болохгүй.</p> : <History from={first}>{report(which, from, to)}</History>}
     </>
   )
 
@@ -69,8 +77,25 @@ export function ReportsPage() {
       return <><p>Нийт <b>{money(r.total)}</b>. Хүнсний өртөгт ороогүй.</p><Table head={['Зардал', 'Дүн', 'Бүртгэл']} rows={r.rows.map((x) => ({ key: x.name, cells: [<>{x.name}<Meter percent={r.total ? (x.cost / r.total) * 100 : 0} /></>, <b>{money(x.cost)}</b>, x.count] }))} />
         <p className="muted">Засвар дууссан өдрөөр, бараа олгосон, актласан өдрөөр.</p></>
     }
+    if (n === 10) return <CostCauses from={a} to={b} />
     return <Summary from={a} to={b} />
   }
+}
+
+const change = (n: number) => signed(Math.round(n), money(Math.abs(n)))
+const hints: Record<Cause, string> = { price: 'ижил барааг илүү, хямд авсан', mix: 'үнэтэй, хямд хоол олон орсон', usage: 'тооллогын зөрүү, хуучин үнэтэй бараа', waste: 'хийсэн ч гараагүй порц' }
+/** Порцын өртөг яагаад өссөн, буурсан */
+function CostCauses({ from, to }: { from: string; to: string }) {
+  const { s } = useStore()
+  const r = costChange(s, from, to)
+  if (!r) return <p className="muted">Энэ, эсвэл өмнөх ижил хугацаанд дууссан хоол дутуу тул харьцуулахгүй.</p>
+  const list = (Object.keys(causes) as Cause[]).sort((x, y) => Math.abs(r.effect[y]) - Math.abs(r.effect[x])), top = Math.max(...list.map((c) => Math.abs(r.effect[c]))) || 1
+  return <>
+    <p>Порцын өртөг <b>{money(r.before)} → {money(r.now)}</b> ({change(r.diff)}). Харьцуулсан: {r.beforeFrom} – {r.beforeTo}.</p>
+    <Table head={['Шалтгаан', 'Порцод']} rows={list.map((c) => ({ key: c, cells: [<>{causes[c]}<small>{hints[c]}</small><Meter percent={(Math.abs(r.effect[c]) / top) * 100} tone={r.effect[c] > 0 ? 'bad' : undefined} /></>, <b>{change(r.effect[c])}</b>] }))} />
+    <h3>Үнэ нь өөрчлөгдсөн бараа</h3>
+    <Table limit={10} empty="Үнэ өөрчлөгдөөгүй." head={['Бараа', 'Порцод', 'Өмнө', 'Одоо', 'Өөрчлөлт']} rows={r.goods.map((g) => ({ key: g.ingredient.id, cells: [<>{g.ingredient.name}<small>₮ / {bigUnit(g.ingredient.unit)}</small></>, <b>{g.perPortion > 0 ? '+' : '−'}{Math.abs(g.perPortion).toFixed(1)} ₮</b>, money(g.old), money(g.price), signed(g.percent, pct(Math.abs(g.percent)))] }))} />
+    <p className="muted">Дөрвөн шалтгааны нийлбэр нь нийт зөрүүтэй тэнцүү. Норм, үнэ нь хоол эхлэх үеийнх.</p></>
 }
 
 function Summary({ from, to }: { from: string; to: string }) {

@@ -54,6 +54,9 @@ export interface Recipe extends RecipeFields {
 export interface MenuItem { id: string; day: Day; meal: Meal; recipeId: string; portions: number }
 export interface MenuPlan { weekStart: Day; status: 'draft' | 'approved'; items: MenuItem[]; approvedBy: string | null }
 
+/** Хоолны тоо: ирэх хүн, идсэн хүн. Нэг өдрийн нэг хоолонд нэг мөр. */
+export interface MealCount { day: Day; meal: Meal; expected: number | null; actual: number | null; at: string; by: string }
+
 export interface NormLine { ingredientId: string; gross: number; price: number }
 export interface ProductionOrder {
   id: string
@@ -311,6 +314,8 @@ export interface Settings {
 
 export interface AppState {
   schema: number
+  /** Үүнээс өмнөх түүх ачаалагдаагүй. null = бүгд байна */
+  since: Day | null
   positions: Position[]
   employees: Employee[]
   access: Record<string, Access[]>
@@ -319,6 +324,7 @@ export interface AppState {
   ingredients: Ingredient[]
   recipes: Recipe[]
   menus: MenuPlan[]
+  mealCounts: MealCount[]
   orders: ProductionOrder[]
   moves: StockMove[]
   counts: StockCount[]

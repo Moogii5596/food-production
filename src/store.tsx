@@ -6,6 +6,7 @@ import { todayUb, type Day } from './domain/dates'
 import { RuleError } from './domain/errors'
 import type { AppState } from './domain/types'
 import type { NamedCommand } from './commands'
+import type { Queued } from './offline'
 import type { StoredFile } from './domain/files'
 import { demoFiles, type Packed } from './files'
 
@@ -17,7 +18,7 @@ const defaultUser = 'demo-2'
 function load(today: Day): AppState {
   try {
     const s = JSON.parse(localStorage.getItem(stateKey) ?? 'null') as AppState | null
-    if (s?.schema === 10 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
+    if (s?.schema === 11 && Array.isArray(s.orders) && Array.isArray(s.employees) && Array.isArray(s.moves)) return s
   } catch { /* эвдэрсэн хадгалалт: demo-оор эхэлнэ */ }
   return demoState(today)
 }
@@ -27,6 +28,14 @@ export interface Online {
   signOut: () => void
   /** Холболтын анхааруулга */
   notice: string | null
+  /** Утсанд түр хадгалсан, сервер хараахан аваагүй бүртгэл */
+  queue: Queued[]
+  retry: () => void
+  discard: (key: string) => void
+  /** Сүлжээгүй нээсэн: зөвхөн эрүүл ахуйн өдрийн бүртгэл */
+  limited: boolean
+  /** Хуучин түүхийг бүтнээр ачаална */
+  loadAll: () => Promise<string | null>
 }
 export interface Store {
   s: AppState

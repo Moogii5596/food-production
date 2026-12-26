@@ -10,7 +10,7 @@ import { docKinds } from '../domain/types'
 import { quantity } from '../format'
 import { useStore } from '../store'
 import { seesDishes } from '../sync'
-import { Chips, Field, ingredientName, OpenFile, personName, Table } from '../ui'
+import { Chips, Field, History, ingredientName, OpenFile, personName, Table } from '../ui'
 
 /** А/406, 10.1-д нэрлэсэн бүртгэлүүд нэг дор, хэвлэхэд бэлэн */
 export function HygieneRecords() {
@@ -59,11 +59,11 @@ export function HygieneRecords() {
         <button onClick={() => { setFrom(`${today.slice(0, 7)}-01`); setTo(today) }}>Энэ сар</button>
       </div>
       <Chips label="Бүртгэл" value={which} onChange={setWhich} items={[['all', 'Бүгд'], ...books.map(([k, name]): [string, string] => [k, name])]} />
-      {!valid ? <p className="error">Огноог шалгана уу. 92 хоногоос урт байж болохгүй.</p> : <>
+      {!valid ? <p className="error">Огноог шалгана уу. 92 хоногоос урт байж болохгүй.</p> : <History from={from}>
         <p><b>{from} – {to}</b></p>
         {which === 'all' && <Table head={['Биелэлт', 'Хийсэн', 'Хийх ёстой', 'Хувь']} rows={score.map((r) => ({ key: r.name, cells: [r.name, r.done, r.due, `${Math.round((r.done / r.due) * 100)}%`] }))} />}
         {books.filter(([k]) => which === 'all' || k === which).map(([k, name, body]) => <section key={k} className="book"><h2>{name}</h2>{body}</section>)}
-        <p className="sign">Хянасан: ______________________ &nbsp; Гарын үсэг: ______________ &nbsp; Огноо: ______________</p></>}
+        <p className="sign">Хянасан: ______________________ &nbsp; Гарын үсэг: ______________ &nbsp; Огноо: ______________</p></History>}
     </>
   )
 }

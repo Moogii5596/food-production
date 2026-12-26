@@ -9,7 +9,7 @@ import { dayResult } from '../domain/reports'
 import type { CheckAnswer, KitchenDay } from '../domain/types'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { Confirm, Empty, Err, Field, ingredientName, personName, Stat, Table, Tag, toChecks, YesNoList, type Answers } from '../ui'
+import { Confirm, Empty, Err, History, Field, ingredientName, personName, Stat, Table, Tag, toChecks, YesNoList, type Answers } from '../ui'
 import { Gone, Incoming } from './Kitchen'
 
 const go = (hash: string) => { location.hash = hash }
@@ -159,5 +159,5 @@ export function Days() {
   const { s, allow } = useStore()
   const prices = allow('norms', 'view') || allow('reports', 'view')
   const days = [...new Set(s.kitchenDays.filter((x) => x.closedAt).map((x) => x.day))].sort().reverse()
-  return <Table limit={14} empty="Хаасан өдөр алга." head={['Өдөр', 'Хийсэн', 'Гарсан', ...(prices ? ['Зарцуулалт', 'Порцын өртөг'] : []), 'Хаасан']} rows={days.map((day) => { const r = dayResult(s, day); return { key: day, cells: [<a href={`#kitchen-${day}`}>{day}</a>, r.made, r.served, ...(prices ? [money(r.cost), r.perPortion ? money(r.perPortion) : '–'] : []), personName(s, s.kitchenDays.filter((x) => x.day === day).at(-1)!.closedBy)] } })} />
+  return <><Table limit={14} empty="Хаасан өдөр алга." head={['Өдөр', 'Хийсэн', 'Гарсан', ...(prices ? ['Зарцуулалт', 'Порцын өртөг'] : []), 'Хаасан']} rows={days.map((day) => { const r = dayResult(s, day); return { key: day, cells: [<a href={`#kitchen-${day}`}>{day}</a>, r.made, r.served, ...(prices ? [money(r.cost), r.perPortion ? money(r.perPortion) : '–'] : []), personName(s, s.kitchenDays.filter((x) => x.day === day).at(-1)!.closedBy)] } })} /><History from="" /></>
 }

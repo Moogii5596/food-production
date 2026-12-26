@@ -21,7 +21,7 @@ const serveOf = (name: string, category: string): ServeKind =>
 
 export function baseState(startDay: string): AppState {
   return {
-    schema: 10,
+    schema: 11, since: null,
     positions: staffJson.positions as Position[],
     employees: staffJson.employees as Employee[],
     access: defaultAccess,
@@ -34,7 +34,7 @@ export function baseState(startDay: string): AppState {
       id: r.id, version: 1, status: 'approved', name: r.name, category: r.category, serve: serveOf(r.name, r.category), items: r.items,
       method: methods[r.name]?.method ?? '', minutes: methods[r.name]?.minutes ?? null, kcal: null, approvedBy: 'demo-3', approvedAt: startDay,
     })),
-    menus: [], orders: [], moves: [], counts: [], kitchenSlips: [], kitchenMoves: [], kitchenCounts: [], kitchenDays: [],
+    menus: [], mealCounts: [], orders: [], moves: [], counts: [], kitchenSlips: [], kitchenMoves: [], kitchenCounts: [], kitchenDays: [],
     suppliers: [
       { id: 'sup-meat', name: 'Жишээ Мах ХХК', phone: '00000101' },
       { id: 'sup-veg', name: 'Жишээ Ногоо ХХК', phone: '00000102' },

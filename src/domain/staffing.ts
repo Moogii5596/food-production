@@ -1,5 +1,6 @@
 import { can, log, require } from './access'
 import { addDays, daysBetween, isDay, weekStart, type Day } from './dates'
+import { requireLoaded } from './history'
 import { fail, need } from './errors'
 import { fullName } from './names'
 import * as staff from './staff'
@@ -80,6 +81,7 @@ export const setShift = (employeeId: string, day: Day, kind: ShiftKind | null): 
   require(s, c, 'staff', 'edit')
   const e = need(s.employees.find((x) => x.id === employeeId), 'Ажилтан олдсонгүй')
   if (e.status !== 'ACTIVE') fail('Идэвхгүй ажилтанд ээлж оноохгүй')
+  requireLoaded(s, day)
   const old = s.shifts.find((x) => x.employeeId === employeeId && x.day === day)
   if (old?.workedHours != null) fail('Ажилласан цаг бүртгэсэн ээлжийг өөрчлөхгүй')
   const rest = s.shifts.filter((x) => x !== old)

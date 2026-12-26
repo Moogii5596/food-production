@@ -12,7 +12,7 @@ import { meals, type AppState, type ProductionOrder } from '../domain/types'
 import { dataUrl, type Packed } from '../files'
 import { money, quantity } from '../format'
 import { useRun, useStore } from '../store'
-import { Chips, ingredientName, Modal, Empty, Err, Field, Meter, Num, num, OpenFile, personName, PickFile, Table, Tag } from '../ui'
+import { Chips, ingredientName, Modal, Empty, Err, Field, History, Meter, Num, num, OpenFile, personName, PickFile, Table, Tag } from '../ui'
 
 export const orderTag = (o: ProductionOrder) =>
   o.status === 'done' ? <Tag tone="good">✓ Дууссан</Tag> : o.status === 'started' ? <Tag tone="warn">Хийж байна</Tag> : o.status === 'cancelled' ? <Tag>Цуцалсан</Tag> : <Tag>Хүлээж буй</Tag>
@@ -21,7 +21,7 @@ export function ProductionPages({ sub }: { sub: string }) {
   const { s, today } = useStore()
   const order = s.orders.find((o) => o.id === sub)
   if (order) return <OrderPage key={order.id} o={order} />
-  return <DayPage day={isDay(sub) ? sub : today} />
+  return <History from={isDay(sub) ? sub : today}><DayPage day={isDay(sub) ? sub : today} /></History>
 }
 
 function Assign({ o }: { o: ProductionOrder }) {

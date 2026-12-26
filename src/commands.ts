@@ -10,6 +10,7 @@ import * as inspection from './domain/inspection'
 import * as kitchen from './domain/kitchen'
 import * as kitchenDay from './domain/kitchenDay'
 import * as menu from './domain/menu'
+import * as people from './domain/people'
 import * as production from './domain/production'
 import * as purchasing from './domain/purchasing'
 import * as recipes from './domain/recipes'
@@ -74,6 +75,9 @@ const table = {
   copyMenu: cmd(menu.copyMenu, day, num),
   approveMenu: cmd(purchasing.thenOrder(menu.approveMenu), day),
   reopenMenu: cmd(menu.reopenMenu, day),
+  fillMenu: cmd(menu.fillMenu, day, list(obj({ id, day, meal: one<Meal>(...meals), recipeId: id, portions: num }), 21)),
+  changePortions: cmd(purchasing.thenOrder(menu.changePortions), id, num),
+  saveMealCounts: cmd(people.saveMealCounts, list(obj<people.CountInput>({ day, meal: one<Meal>(...meals), expected: maybe(num), actual: maybe(num) }), 60)),
   assignOrder: cmd(production.assignOrder, id, maybe(id)),
   startOrder: cmd(production.startOrder, id, obj({ present: list(id), missing: list(id), note: text(300) })),
   finishOrder: cmd(production.finishOrder, id, obj({ made: num, served: num, wasteReason: text() })),
@@ -134,6 +138,9 @@ type Commands = { [K in keyof Table]: (...args: Parameters<Table[K]['make']>) =>
 const commands = Object.fromEntries(Object.entries(table).map(([name, entry]) =>
   [name, (...args: unknown[]) => Object.assign((entry.make as (...a: unknown[]) => Command)(...args), { call: { name, args } })])) as unknown as Commands
 
+/** Сүлжээгүй үед утсанд түр хадгалж болох бүртгэл. Хоорондоо, бусадтай зөрчилдөхгүй, зөвхөн нэмдэг. */
+export const offlineCommands = ['logTemps', 'takeSample', 'completeDuty'] as const
+
 /** Серверт: танихгүй нэр, буруу аргументыг хүлээж авахгүй */
 export function parseCall(name: unknown, args: unknown): Command {
   if (typeof name !== 'string' || !Object.hasOwn(table, name) || !Array.isArray(args)) return bad()
@@ -144,7 +151,7 @@ export function parseCall(name: unknown, args: unknown): Command {
 
 export const {
   addEmployee, editEmployee, dismissEmployee, rehire, putPosition, saveCerts, setShift, recordHours, setAccess, saveRecipeDraft, approveRecipe, saveIngredient,
-  saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, assignOrder, startOrder, finishOrder, logDishTemp, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
+  saveMenuItem, removeMenuItem, copyMenu, approveMenu, reopenMenu, fillMenu, changePortions, saveMealCounts, assignOrder, startOrder, finishOrder, logDishTemp, setStockLevels, setReserveDays, sendToKitchen, cancelSlip, returnToStock, acceptSlip,
   kitchenWriteOff, countKitchen, kitchenGone, openDay, handOver, closeDay, acceptHandover, writeOff, recordCount,
   saveSupplier, createPurchase, approvePurchase, cancelPurchase, receivePurchase, payPurchase, addSupplierDoc, removeSupplierDoc, discardExpired, logTemps, savePoint, retirePoint, checkQuality, reportViolation, fixViolation, verifyViolation, checkHealth, takeSample, discardSample, completeDuty, saveDoc,
   saveSettings, saveSelfCheck, saveEquipment, retireEquipment, reportProblem, closeRepair, recordService, saveSupply, receiveSupply, issueSupply, writeOffSupply, countSupply,

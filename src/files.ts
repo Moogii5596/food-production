@@ -31,8 +31,9 @@ export async function pack(file: File, use: 'photo' | 'paper'): Promise<Packed> 
   } finally { img.close() }
 }
 export const dataUrl = (f: StoredFile) => `data:${f.mime};base64,${f.data}`
-export function download(f: StoredFile, name: string) {
-  const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], { type: f.mime }))
+export const download = (f: StoredFile, name: string) => saveBytes(Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0)), f.mime, name)
+export function saveBytes(bytes: Uint8Array<ArrayBuffer>, type: string, name: string) {
+  const url = URL.createObjectURL(new Blob([bytes], { type }))
   const a = Object.assign(document.createElement('a'), { href: url, download: name })
   document.body.append(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 60000)
